@@ -7,7 +7,7 @@ const { spawn, execFile } = require('child_process');
 // Python은 나중에 python/dist 아래에 PyInstaller 결과물을 넣어 연결합니다.
 const PYTHON_BINARY = process.platform === 'win32' ? 'todo-bridge.exe' : 'todo-bridge';
 const HOT_RELOAD_ENABLED = !app.isPackaged && process.argv.includes('--hot-reload');
-const HOT_RELOAD_FILES = new Set(['index.html', 'styles.css', 'app.js']);
+const HOT_RELOAD_EXTENSIONS = new Set(['.html', '.css', '.js']);
 let hotReloadWatcher = null;
 let hotReloadTimer = null;
 
@@ -15,8 +15,10 @@ function startHotReload() {
   if (!HOT_RELOAD_ENABLED || hotReloadWatcher) return;
 
   const projectRoot = path.join(__dirname, '..');
-  hotReloadWatcher = watch(projectRoot, { persistent: false }, (_eventType, fileName) => {
-    if (!fileName || !HOT_RELOAD_FILES.has(path.basename(fileName.toString()))) return;
+  // src/ 아래 모듈까지 감시해야 하므로 재귀 감시를 먼저 시도합니다.
+  // Linux는 재귀 감시를 지원하지 않아 루트만 감시하는 방식으로 물러섭니다.
+  const onChange = (_eventType, fileName) => {
+    if (!fileName || !HOT_RELOAD_EXTENSIONS.has(path.extname(fileName.toString()).toLowerCase())) return;
 
     clearTimeout(hotReloadTimer);
     hotReloadTimer = setTimeout(() => {
@@ -24,7 +26,13 @@ function startHotReload() {
         if (!window.isDestroyed()) window.webContents.reloadIgnoringCache();
       });
     }, 150);
-  });
+  };
+
+  try {
+    hotReloadWatcher = watch(projectRoot, { persistent: false, recursive: true }, onChange);
+  } catch {
+    hotReloadWatcher = watch(projectRoot, { persistent: false }, onChange);
+  }
 
   hotReloadWatcher.on('error', (error) => {
     console.warn(`[hot-reload] 파일 감시를 중단합니다: ${error.message}`);
@@ -128,15 +136,21 @@ ipcMain.handle('workspace:open-vscode', async (_event, folderPath) => {
   }
 });
 
-ipcMain.handle('git:period-log', async (_event, { folderPath, since, until } = {}) => {
+ipcMain.handle('git:period-log', async (_event, { folderPath, since, until, onlyMine = false, noMerges = false } = {}) => {
   if (!folderPath || !since || !until) return { ok: false, error: 'Git 조회 조건이 부족합니다.' };
+  // onlyMine이면 저장소에 설정된 내 계정(user.email)의 커밋만 조회합니다.
+  // 이메일이 설정되어 있지 않으면 필터 없이 전체를 보여주고 authorFilter로 알립니다.
+  const authorFilter = onlyMine ? await new Promise(resolve => execFile('git', ['-C', folderPath, 'config', 'user.email'], { windowsHide: true }, (error, stdout) => resolve(error ? '' : stdout.trim()))) : '';
+  const authorArgs = authorFilter ? [`--author=${authorFilter}`] : [];
+  // 병합 커밋은 작업 내용이 아니라 통합 기록이므로 필요 시 제외합니다.
+  const mergeArgs = noMerges ? ['--no-merges'] : [];
   return new Promise((resolve) => {
-    execFile('git', ['-C', folderPath, 'log', `--since=${since} 00:00`, `--until=${until} 23:59`, '--date=short', '--pretty=format:%h%x09%ad%x09%s', '--name-only'], { windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile('git', ['-C', folderPath, 'log', `--since=${since} 00:00`, `--until=${until} 23:59`, ...authorArgs, ...mergeArgs, '--date=short', '--pretty=format:%h%x09%ad%x09%s', '--name-only'], { windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) return resolve({ ok: false, error: stderr.trim() || 'Git 저장소가 아니거나 Git 로그를 읽을 수 없습니다.' });
       const lines = stdout.split(/\r?\n/), commits = [], files = new Set();
       let current = null;
       lines.forEach(line => { if (!line.trim()) return; if (/^\S+\t\d{4}-\d{2}-\d{2}\t/.test(line)) { const [hash, date, ...message] = line.split('\t'); current = { hash, date, message: message.join('\t'), files: [] }; commits.push(current); } else if (current) { current.files.push(line.trim()); files.add(line.trim()); } });
-      resolve({ ok: true, commits, files: [...files] });
+      resolve({ ok: true, commits, files: [...files], authorFilter, authorFilterRequested: Boolean(onlyMine) });
     });
   });
 });
@@ -213,9 +227,23 @@ ipcMain.handle('workspace:read-markdown-folder', async (_event, folderPath) => {
     files.sort((a, b) => Number(b.isMain) - Number(a.isMain) || a.name.localeCompare(b.name));
     return { ok: true, files };
   } catch (error) {
-    return { ok: false, error: error.message };
+    return { ok: false, error: describeFsError(error, { folderPath, action: 'read' }) };
   }
 });
+
+// Node의 원시 오류(ENOENT 등) 대신 무엇을 해야 하는지 알 수 있는 메시지를 돌려줍니다.
+function describeFsError(error, { folderPath = '', fileName = '', action = 'write' } = {}) {
+  const where = folderPath ? ` (${folderPath})` : '';
+  if (error?.code === 'ENOENT') {
+    if (action === 'delete') return `파일을 찾을 수 없습니다: ${fileName}`;
+    return `TODO 폴더를 찾을 수 없습니다${where}. 폴더가 옮겨졌거나 이름이 바뀌었는지 확인한 뒤 프로젝트 설정에서 TODO 경로를 다시 지정해주세요.`;
+  }
+  if (error?.code === 'ENOTDIR') return `TODO 경로가 폴더가 아닙니다${where}. 프로젝트 설정에서 TODO 경로를 다시 지정해주세요.`;
+  if (error?.code === 'EEXIST') return `같은 이름의 파일이 이미 있습니다: ${fileName}`;
+  if (error?.code === 'EACCES' || error?.code === 'EPERM') return `파일에 접근할 권한이 없습니다: ${fileName || folderPath}`;
+  if (error?.code === 'EBUSY') return `다른 프로그램이 파일을 사용 중입니다: ${fileName || folderPath}`;
+  return error?.message || '알 수 없는 오류가 발생했습니다.';
+}
 
 function safeMarkdownPath(folderPath, fileName) {
   const root = path.resolve(folderPath);
@@ -226,17 +254,17 @@ function safeMarkdownPath(folderPath, fileName) {
 
 ipcMain.handle('workspace:write-markdown', async (_event, { folderPath, fileName, content }) => {
   try { await fs.writeFile(safeMarkdownPath(folderPath, fileName), content, 'utf8'); return { ok: true }; }
-  catch (error) { return { ok: false, error: error.message }; }
+  catch (error) { return { ok: false, error: describeFsError(error, { folderPath, fileName, action: 'write' }) }; }
 });
 
 ipcMain.handle('workspace:create-markdown', async (_event, { folderPath, fileName, content = '' }) => {
   try { await fs.writeFile(safeMarkdownPath(folderPath, fileName), content, { encoding: 'utf8', flag: 'wx' }); return { ok: true }; }
-  catch (error) { return { ok: false, error: error.message }; }
+  catch (error) { return { ok: false, error: describeFsError(error, { folderPath, fileName, action: 'create' }) }; }
 });
 
 ipcMain.handle('workspace:delete-markdown', async (_event, { folderPath, fileName }) => {
   try { await fs.unlink(safeMarkdownPath(folderPath, fileName)); return { ok: true }; }
-  catch (error) { return { ok: false, error: error.message }; }
+  catch (error) { return { ok: false, error: describeFsError(error, { folderPath, fileName, action: 'delete' }) }; }
 });
 
 app.whenReady().then(() => {
