@@ -74,7 +74,7 @@
         <div id="dashboard-view" class="content-wrap dashboard-view" hidden>
           <section class="hero-row">
             <div><p class="eyebrow">WEEKLY · WORKBOARD</p><h1>이번 주 작업 현황판</h1><p id="dashboard-date" class="project-description"></p></div>
-            <div class="hero-actions"><button id="weekly-report" class="secondary-button">▤ 주간 Git 활동 확인</button><button id="new-dashboard-item" class="primary-button">＋ 일정·작업 추가</button></div>
+            <div class="hero-actions"><button id="weekly-report" class="secondary-button">▤ 주간 Git 활동 확인</button><button id="new-dashboard-item" class="primary-button">＋ 메인 TODO 추가</button></div>
           </section>
           <section id="dashboard-stats" class="stats-grid"></section>
           <div class="dashboard-grid">
@@ -87,6 +87,15 @@
 
     <div id="modal-root"></div>
     <div id="toast" class="toast"></div>
+    <script src="src/state.js"></script>
+    <script src="src/util.js"></script>
+    <script src="src/markdown.js"></script>
+    <script src="src/ui.js"></script>
+    <script src="src/workspace.js"></script>
+    <script src="src/todos.js"></script>
+    <script src="src/project-view.js"></script>
+    <script src="src/dashboard.js"></script>
+    <script src="src/report.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

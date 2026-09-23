@@ -1,0 +1,100 @@
+// 앱 전역 상태와 localStorage 저장/복원을 담당합니다.
+
+const STORAGE_KEY = 'vibetodo-workspace-v1';
+
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+const demoData = {
+  selectedProjectId: 'p1',
+  projects: [
+    {
+      id: 'p1',
+      name: 'vibetodo',
+      description: '여러 프로젝트의 바이브 코딩 흐름을 한 곳에서 관리합니다.',
+      color: '#b9f56b',
+      notes: ['한 번에 하나의 TODO만 진행하기', '기능 구현 후 바로 검증하기'],
+      files: [
+        {
+          id: 'f1',
+          name: 'MVP 출시',
+          fileName: null,
+          todos: [
+            { id: 't1', title: '프로젝트 대시보드 레이아웃 구성', status: 'done', priority: 'high', estimate: '1h' },
+            { id: 't2', title: '프로젝트별 TODO 파일 모델 만들기', status: 'done', priority: 'high', estimate: '1.5h' },
+            { id: 't3', title: '진행률과 다음 TODO 카드 연결', status: 'doing', priority: 'high', estimate: '1h' },
+            { id: 't4', title: 'JSON 백업 / 복원 기능 추가', status: 'todo', priority: 'medium', estimate: '1h' }
+          ]
+        },
+        {
+          id: 'f2',
+          name: '다음 개선',
+          fileName: null,
+          todos: [
+            { id: 't5', title: '키보드 단축키 지원', status: 'todo', priority: 'low', estimate: '30m' },
+            { id: 't6', title: '마감일과 알림 추가', status: 'todo', priority: 'medium', estimate: '2h' }
+          ]
+        }
+      ]
+    }
+  ]
+};
+
+// 프로젝트 경로와 TODO 경로를 하나의 folderPath로 쓰던 예전 데이터를 분리합니다.
+function separateProjectPaths(result) {
+  const migrating = result.pathModelVersion !== 2;
+  (result.projects || []).forEach((p) => {
+    if (!p.projectPath || (migrating && p.projectPath === p.folderPath)) p.projectPath = '';
+    if (p.fileTabsHidden && p.fileTabsCompact === undefined) p.fileTabsCompact = true;
+    delete p.fileTabsHidden;
+  });
+  result.pathModelVersion = 2;
+  return result;
+}
+
+function withDefaults(result) {
+  if (!Array.isArray(result.dashboardItems)) result.dashboardItems = [];
+  // 예전 버전에서 저장한 주간 보고서는 백업 호환을 위해 그대로 보존합니다.
+  if (!Array.isArray(result.weeklyReports)) result.weeklyReports = [];
+  return separateProjectPaths(result);
+}
+
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    return withDefaults(saved || structuredClone(demoData));
+  } catch {
+    return withDefaults(structuredClone(demoData));
+  }
+}
+
+let data = load();
+let activeFileId = null;
+let filter = 'all';
+let todoSort = 'status';
+let viewMode = 'dashboard';
+
+function persist() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+function save() {
+  persist();
+  document.querySelector('#save-status').textContent = '자동 저장됨 · 방금';
+}
+
+function project() {
+  return data.projects.find((p) => p.id === data.selectedProjectId) || data.projects[0];
+}
+
+function allTodos(p) {
+  return p.files.flatMap((f) => f.todos || []);
+}
+
+function activeFile(p) {
+  return p.files.find((f) => f.id === activeFileId) || p.files[0];
+}
+
+// 프로젝트의 메인 TODO 파일(00-project-main.md)을 찾습니다.
+function mainFile(p) {
+  return p?.files.find((file) => file.isMain) || null;
+}
