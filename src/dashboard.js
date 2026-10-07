@@ -166,9 +166,10 @@ function renderDashboardMainTodos() {
   const today = todayKey();
   const rows = mainTodoRows()
     .filter(({ todo }) => {
-      const active = todo.status !== 'done' && todo.status !== 'hold';
-      const closedToday = todo.statusChangedAt && dateKey(new Date(todo.statusChangedAt)) === today;
-      return active || closedToday;
+      // 보류 항목은 대시보드에서 숨깁니다.
+      if (todo.status === 'hold') return false;
+      if (todo.status !== 'done') return true;
+      return Boolean(todo.statusChangedAt) && dateKey(new Date(todo.statusChangedAt)) === today;
     })
     .sort((a, b) => statusRank(a.todo.status) - statusRank(b.todo.status));
 
