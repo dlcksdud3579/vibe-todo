@@ -71,8 +71,8 @@ function renderNav() {
 function renderFocus(todos) {
   const next = todos.find((t) => t.status === 'doing') || todos.find((t) => t.status === 'todo');
   document.querySelector('#next-todo-card').innerHTML = next
-    ? `<div class="focus-content"><div class="focus-icon">→</div><div><p class="eyebrow">NEXT UP · ${next.priority.toUpperCase()} PRIORITY</p><h3>${escapeHtml(next.title)}</h3><p>이 항목을 완료하면 다음 작업으로 넘어갈 수 있습니다. 예상 ${escapeHtml(next.estimate || '미정')}</p></div><span class="focus-tag">${next.status === 'doing' ? '진행 중' : '다음 작업'}</span></div>`
-    : '<div class="focus-content"><div class="focus-icon">✓</div><div><p class="eyebrow">ALL CLEAR</p><h3>현재 프로젝트의 TODO를 모두 완료했습니다.</h3><p>새로운 TODO를 추가하거나 다음 프로젝트로 이동해보세요.</p></div></div>';
+    ? `<div class="focus-content"><div class="focus-icon">→</div><div><p class="eyebrow">NEXT UP · ${next.priority.toUpperCase()} PRIORITY</p><h3>${escapeHtml(next.title)}</h3><p>예상 ${escapeHtml(next.estimate || '미정')}</p></div><span class="focus-tag">${next.status === 'doing' ? '진행 중' : '다음 작업'}</span></div>`
+    : '<div class="focus-content"><div class="focus-icon">✓</div><div><p class="eyebrow">ALL CLEAR</p><h3>TODO를 모두 완료했습니다.</h3><p>새 TODO를 추가해보세요.</p></div></div>';
 }
 
 function fileProgress(file) {
