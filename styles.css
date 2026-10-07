@@ -25,7 +25,7 @@ button, input, textarea, select { font:inherit; } button { cursor:pointer; }
 .dashboard-nav:hover,.dashboard-nav.active { background:rgba(185,245,107,.1); color:var(--accent); border-color:rgba(185,245,107,.2); }
 .dashboard-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(270px,1fr); gap:19px; }
 .dashboard-items { display:flex; flex-direction:column; margin-top:17px; }
-.dashboard-item { display:grid; grid-template-columns:22px minmax(0,1fr) auto auto auto; align-items:center; gap:11px; border-bottom:1px solid rgba(41,52,66,.7); padding:15px 0; }
+.dashboard-item { display:grid; grid-template-columns:22px minmax(0,1fr) repeat(4,auto); align-items:center; gap:11px; border-bottom:1px solid rgba(41,52,66,.7); padding:15px 0; }
 .dashboard-item:last-child { border-bottom:0; }
 .dashboard-item.completed .dashboard-item-title { color:var(--muted); text-decoration:line-through; }
 .dashboard-item.on-hold .dashboard-item-title { color:var(--orange); }
