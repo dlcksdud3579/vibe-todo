@@ -110,11 +110,13 @@ function weekDays() {
     { offset: 3, label: '월요일' },
     { offset: 4, label: '화요일' },
     { offset: 5, label: '수요일' },
-    { offset: 6, label: '목요일' }
-  ].map(({ offset, label }) => {
+    { offset: 6, label: '목요일' },
+    // 업무 기준(목요일 마감) 밖이지만 주의 끝까지 보이도록 금요일을 덧붙입니다.
+    { offset: 7, label: '금요일', preview: true }
+  ].map(({ offset, label, preview }) => {
     const date = new Date(friday);
     date.setDate(friday.getDate() + offset);
-    return { key: dateKey(date), label, date };
+    return { key: dateKey(date), label, date, preview: Boolean(preview) };
   });
 }
 
@@ -137,8 +139,10 @@ function bindDashboardItemActions() {
 
 function renderWeekBoard() {
   const days = weekDays();
-  const keys = new Set(days.map((day) => day.key));
-  const items = (data.dashboardItems || []).filter((item) => keys.has(item.date));
+  // 집계는 업무 기준(전주 금요일~이번 주 목요일)만 쓰고, 금요일 칸은 보기용입니다.
+  const countedKeys = new Set(days.filter((day) => !day.preview).map((day) => day.key));
+  const items = (data.dashboardItems || []).filter((item) => countedKeys.has(item.date));
+  const allItems = (data.dashboardItems || []).filter((item) => days.some((day) => day.key === item.date));
   const done = items.filter((item) => item.status === 'done').length;
 
   document.querySelector('#breadcrumb-project').textContent = '이번 주 대시보드';
@@ -148,13 +152,14 @@ function renderWeekBoard() {
 
   document.querySelector('#dashboard-items').innerHTML = days
     .map((day) => {
-      const dayItems = items
+      const dayItems = allItems
         .filter((item) => item.date === day.key)
         .sort((a, b) => statusRank(a.status) - statusRank(b.status));
       const body = dayItems.length
         ? dayItems.map(dashboardItemMarkup).join('')
         : '<div class="weekday-empty">등록된 작업 없음</div>';
-      return `<section class="weekday-group"><div class="weekday-heading"><strong>${day.label}</strong><span>${day.key.replaceAll('-', '.')}</span><em>${dayItems.length}개</em></div>${body}</section>`;
+      const note = day.preview ? '<span class="weekday-note">집계 제외</span>' : '';
+      return `<section class="weekday-group ${day.preview ? 'preview' : ''}"><div class="weekday-heading"><strong>${day.label}</strong><span>${day.key.replaceAll('-', '.')}</span>${note}<em>${dayItems.length}개</em></div>${body}</section>`;
     })
     .join('');
 
