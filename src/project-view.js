@@ -68,9 +68,12 @@ function renderNav() {
   });
 }
 
+// 다음 작업 카드는 현재 화면에서 숨겨 둡니다. (#next-todo-card를 다시 넣으면 그대로 동작합니다)
 function renderFocus(todos) {
+  const card = document.querySelector('#next-todo-card');
+  if (!card) return;
   const next = todos.find((t) => t.status === 'doing') || todos.find((t) => t.status === 'todo');
-  document.querySelector('#next-todo-card').innerHTML = next
+  card.innerHTML = next
     ? `<div class="focus-content"><div class="focus-icon">→</div><div><p class="eyebrow">NEXT UP · ${next.priority.toUpperCase()} PRIORITY</p><h3>${escapeHtml(next.title)}</h3><p>예상 ${escapeHtml(next.estimate || '미정')}</p></div><span class="focus-tag">${next.status === 'doing' ? '진행 중' : '다음 작업'}</span></div>`
     : '<div class="focus-content"><div class="focus-icon">✓</div><div><p class="eyebrow">ALL CLEAR</p><h3>TODO를 모두 완료했습니다.</h3><p>새 TODO를 추가해보세요.</p></div></div>';
 }
