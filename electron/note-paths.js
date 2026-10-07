@@ -26,7 +26,9 @@ function projectFolder(projectName) {
 // 메모 파일의 Vault 기준 상대 경로를 만듭니다.
 // - todo/meeting: '2026-10-13 한솔제지 회의.md'처럼 날짜를 앞에 둡니다.
 // - project: 프로젝트당 하나인 관리사항 노트입니다.
+// - common: 프로젝트에 속하지 않는 공통 메모 노트 하나입니다.
 function noteRelativePath({ projectName, kind = 'todo', title = '', date = '' } = {}) {
+  if (kind === 'common') return `${NOTE_ROOT}/공통 메모.md`;
   const folder = projectFolder(projectName);
   if (kind === 'project') return `${folder}/${sanitizeNoteName(`${projectName} 관리사항`, '관리사항')}.md`;
   const day = String(date || '').match(/^\d{4}-\d{2}-\d{2}/)?.[0] || '';

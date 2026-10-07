@@ -18,7 +18,7 @@ function notesBlockedReason() {
   return '';
 }
 
-const NOTE_KIND_LABEL = { todo: 'TODO', meeting: '회의', project: '관리사항' };
+const NOTE_KIND_LABEL = { todo: 'TODO', meeting: '회의', project: '관리사항', common: '공통' };
 
 // --- frontmatter ---
 
@@ -74,6 +74,11 @@ function notePreview(content, limit = 60) {
 // 메모를 붙일 대상(TODO/일정/프로젝트)을 공통 형태로 풀어냅니다.
 // ref는 { kind, projectId, todoId, itemId } 형태입니다.
 function noteTarget(ref) {
+  // 공통 메모는 프로젝트에 속하지 않고 Vault 최상단 VibeTodo 폴더에 둡니다.
+  if (ref.kind === 'common') {
+    return { owner: data, project: { name: '' }, kind: 'common', title: '공통 메모', status: '', due: '' };
+  }
+
   const p = data.projects.find((entry) => entry.id === ref.projectId) || project();
   if (!p) return null;
 
@@ -113,6 +118,7 @@ function sanitizeNoteName(name, fallback = '메모') {
 }
 
 function buildNoteRelativePath({ projectName, kind = 'todo', title = '', date = '' } = {}) {
+  if (kind === 'common') return 'VibeTodo/공통 메모.md';
   const folder = `VibeTodo/${sanitizeNoteName(projectName, '프로젝트')}`;
   if (kind === 'project') return `${folder}/${sanitizeNoteName(`${projectName} 관리사항`, '관리사항')}.md`;
   const day = String(date || '').match(/^\d{4}-\d{2}-\d{2}/)?.[0] || '';
@@ -183,7 +189,7 @@ async function openNoteEditor(ref) {
     `<p class="modal-hint">${escapeHtml(target.title)}</p><div class="form-field"><label>메모 (마크다운)</label><textarea id="m-note-body" class="note-editor" placeholder="회의 내용, 결정 사항, 다음 할 일...">${escapeHtml(file.content ? noteBody(file.content) : '')}</textarea></div><p class="note-path">${escapeHtml(relativePath)}${file.exists ? '' : ' · 저장하면 새로 만들어집니다'}</p><button type="button" id="m-open-obsidian" class="secondary-button" ${file.exists ? '' : 'disabled'}>Obsidian에서 열기</button>`,
     async () => {
       const body = document.querySelector('#m-note-body').value;
-      const meta = { projectName: target.project.name, kind: target.kind, title: target.title, status: target.status, due: target.due };
+      const meta = { projectName: target.project.name || '공통', kind: target.kind, title: target.title, status: target.status, due: target.due };
       if (!body.trim() && !file.exists) {
         closeModal();
         return toast('내용이 없어 저장하지 않았습니다.');

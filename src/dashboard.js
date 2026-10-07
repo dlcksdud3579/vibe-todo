@@ -217,10 +217,27 @@ function renderDashboardMainTodos() {
   });
 }
 
+// 프로젝트에 속하지 않는 공통 메모입니다. 짧은 메모는 앱에, 긴 내용은 Vault 노트에 둡니다.
+function renderCommonNotes() {
+  const notes = data.commonNotes || [];
+  document.querySelector('#common-notes').innerHTML = notes.length
+    ? notes.map((note, index) => `<div class="note">${escapeHtml(note)}<button data-common-note="${index}">×</button></div>`).join('')
+    : '<div class="empty">아직 공통 메모가 없습니다.</div>';
+
+  document.querySelectorAll('[data-common-note]').forEach((b) => {
+    b.onclick = () => {
+      data.commonNotes.splice(+b.dataset.commonNote, 1);
+      save();
+      render();
+    };
+  });
+}
+
 function renderDashboard() {
   renderNav();
   renderWeekBoard();
   renderDashboardMainTodos();
+  renderCommonNotes();
   renderPeriodHistory();
 }
 

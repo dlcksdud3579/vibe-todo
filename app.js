@@ -29,6 +29,21 @@ function openNoteModal() {
   );
 }
 
+function openCommonNoteModal() {
+  modal(
+    '새 공통 메모',
+    '<div class="form-field"><label>메모</label><textarea id="m-note" placeholder="프로젝트와 상관없이 기억해둘 내용"></textarea></div>',
+    () => {
+      const note = document.querySelector('#m-note').value.trim();
+      if (!note) return toast('메모 내용을 입력해주세요.');
+      data.commonNotes.push(note);
+      save();
+      closeModal();
+      render();
+    }
+  );
+}
+
 function downloadJson(filename, payload) {
   const blob = new Blob([payload], { type: 'application/json' });
   const a = document.createElement('a');
@@ -81,6 +96,8 @@ function bindEvents() {
   };
   document.querySelector('#new-dashboard-item').onclick = () => openMainTodoModal();
   document.querySelector('#weekly-report').onclick = () => openReportComposer(0);
+  document.querySelector('#add-common-note').onclick = openCommonNoteModal;
+  document.querySelector('#common-note').onclick = () => openNoteEditor({ kind: 'common' });
 
   // 프로젝트
   document.querySelector('#new-project').onclick = newProject;
