@@ -146,7 +146,9 @@ function renderWeekBoard() {
   const done = items.filter((item) => item.status === 'done').length;
 
   document.querySelector('#breadcrumb-project').textContent = '이번 주 대시보드';
-  document.querySelector('#dashboard-date').textContent = `${days[0].key.replaceAll('-', '.')} — ${days[days.length - 1].key.replaceAll('-', '.')} · 전주 금요일부터 이번 주 목요일까지`;
+  const countedDays = days.filter((day) => !day.preview);
+  const lastCounted = countedDays[countedDays.length - 1];
+  document.querySelector('#dashboard-date').textContent = `${days[0].key.replaceAll('-', '.')} — ${lastCounted.key.replaceAll('-', '.')} · 전주 금요일부터 이번 주 목요일까지 (금요일은 참고 표시)`;
   document.querySelector('#dashboard-stats').innerHTML = `<div class="stat-card"><div class="stat-label">이번 주 전체</div><div class="stat-value">${items.length}<small>items</small></div></div><div class="stat-card"><div class="stat-label">완료</div><div class="stat-value">${done}<small>/ ${items.length}</small></div></div><div class="stat-card"><div class="stat-label">진행 중</div><div class="stat-value">${items.filter((item) => item.status === 'doing').length}<small>active</small></div></div><div class="stat-card"><div class="stat-label">보류</div><div class="stat-value">${items.filter((item) => item.status === 'hold').length}<small>held</small></div></div>`;
   document.querySelector('#dashboard-today-count').textContent = `${done}/${items.length} 완료`;
 
@@ -159,7 +161,10 @@ function renderWeekBoard() {
         ? dayItems.map(dashboardItemMarkup).join('')
         : '<div class="weekday-empty">등록된 작업 없음</div>';
       const note = day.preview ? '<span class="weekday-note">집계 제외</span>' : '';
-      return `<section class="weekday-group ${day.preview ? 'preview' : ''}"><div class="weekday-heading"><strong>${day.label}</strong><span>${day.key.replaceAll('-', '.')}</span>${note}<em>${dayItems.length}개</em></div>${body}</section>`;
+      const holiday = holidayLabel(day.key);
+      const holidayBadge = holiday ? `<span class="weekday-holiday">${escapeHtml(holiday)}</span>` : '';
+      const classes = ['weekday-group', day.preview ? 'preview' : '', holiday ? 'holiday' : ''].filter(Boolean).join(' ');
+      return `<section class="${classes}"><div class="weekday-heading"><strong>${day.label}</strong><span>${day.key.replaceAll('-', '.')}</span>${holidayBadge}${note}<em>${dayItems.length}개</em></div>${body}</section>`;
     })
     .join('');
 

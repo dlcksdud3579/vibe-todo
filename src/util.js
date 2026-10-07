@@ -50,7 +50,7 @@ function dueFieldMarkup(due) {
   const hourOptions = Array.from({ length: 9 }, (_, index) => String(index + 9).padStart(2, '0'))
     .map((hour) => `<option value="${hour}" ${due.hour === hour ? 'selected' : ''}>${hour}시</option>`)
     .join('');
-  return `<div class="form-field"><label>일시</label><div class="due-time-grid"><input id="m-due-date" type="date" value="${escapeHtml(due.date)}" /><select id="m-due-hour" aria-label="시간">${hourOptions}</select><select id="m-due-minute" aria-label="분"><option value="00" ${due.minute === '00' ? 'selected' : ''}>00분</option><option value="30" ${due.minute === '30' ? 'selected' : ''}>30분</option></select></div></div>`;
+  return `<div class="form-field"><label>일시</label><div class="due-time-grid"><input id="m-due-date" type="date" value="${escapeHtml(due.date)}" /><select id="m-due-hour" aria-label="시간">${hourOptions}</select><select id="m-due-minute" aria-label="분"><option value="00" ${due.minute === '00' ? 'selected' : ''}>00분</option><option value="30" ${due.minute === '30' ? 'selected' : ''}>30분</option></select></div><div class="due-holiday-warning" id="m-due-warning" hidden></div></div>`;
 }
 
 // 날짜가 비어 있으면 시/분 선택을 비활성화합니다.
@@ -59,10 +59,16 @@ function bindDueField() {
   const dueHour = document.querySelector('#m-due-hour');
   const dueMinute = document.querySelector('#m-due-minute');
   if (!dueDate) return;
+  const warning = document.querySelector('#m-due-warning');
   const toggleDueTime = () => {
     const disabled = !dueDate.value;
     dueHour.disabled = disabled;
     dueMinute.disabled = disabled;
+    if (!warning) return;
+    // 휴일에 일정을 잡으면 알려만 주고 저장은 막지 않습니다.
+    const label = dueDate.value ? holidayLabel(dueDate.value) : '';
+    warning.textContent = label ? `휴일입니다 — ${label}` : '';
+    warning.hidden = !label;
   };
   dueDate.onchange = toggleDueTime;
   toggleDueTime();
