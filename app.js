@@ -87,6 +87,8 @@ function bindEvents() {
   document.querySelector('#edit-project').onclick = openProjectModal;
   document.querySelector('#open-vscode').onclick = openProjectInVSCode;
   document.querySelector('#add-note').onclick = openNoteModal;
+  document.querySelector('#project-note').onclick = () => openNoteEditor({ kind: 'project', projectId: project()?.id });
+  document.querySelector('#obsidian-settings').onclick = openVaultModal;
   document.querySelector('#refresh-git-status').onclick = () => checkGitStatus(project(), true);
 
   // TODO 목록

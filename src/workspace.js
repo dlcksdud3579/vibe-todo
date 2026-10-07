@@ -48,7 +48,7 @@ async function loadGitFileMeta(p) {
 }
 
 // TODO 폴더를 다시 읽어 파일 목록과 TODO를 새로 만듭니다.
-// 같은 줄·같은 제목의 TODO는 기존 id와 상태 변경 시각을 이어받습니다.
+// 같은 줄·같은 제목의 TODO는 기존 id와 상태 변경 시각, 메모 경로를 이어받습니다.
 async function refreshFolder(p, notify = true) {
   if (!p.folderPath || !window.electronAPI) return;
   const result = await window.electronAPI.readMarkdownFolder(p.folderPath);
@@ -66,6 +66,8 @@ async function refreshFolder(p, notify = true) {
       if (!old) return;
       todo.id = old.id;
       todo.statusChangedAt = old.status === todo.status ? old.statusChangedAt : new Date().toISOString();
+      // Vault 메모 연결은 파일을 다시 읽어도 유지합니다.
+      if (old.notePath) todo.notePath = old.notePath;
     });
     return {
       id: previous?.id || uid(),

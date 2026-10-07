@@ -33,7 +33,7 @@ function todoRowMarkup(file, t) {
   const commitTitle = commit ? `${commit.author} · ${commit.message}` : '파일 수정일 기준';
   const check = t.status === 'done' ? '✓' : t.status === 'hold' ? '›' : '';
 
-  return `<div class="todo-row ${t.status === 'done' ? 'completed' : ''} ${t.status === 'hold' ? 'on-hold' : ''}" data-todo-row="${t.id}"><button class="check ${t.status === 'done' ? 'done' : ''} ${t.status === 'hold' ? 'hold' : ''}" data-toggle="${t.id}">${check}</button><div><div class="todo-title">${escapeHtml(t.title)}</div><div class="todo-meta"><span class="priority ${t.priority}">${priorityLabel(t.priority)}</span><span>·</span><span>${escapeHtml(t.estimate || '예상 시간 미정')}</span>${t.due ? `<span>·</span><span class="todo-due">${escapeHtml(t.due.replace('T', ' '))}</span>` : ''}<span>·</span><span>${statusLabel(t.status)}</span><span>·</span><span class="todo-modified" title="${escapeHtml(commitTitle)}">${escapeHtml(changeInfo)}</span></div></div><div class="todo-actions"><button class="row-action" data-edit="${t.id}">편집</button><button class="row-action" data-delete="${t.id}">삭제</button></div></div>`;
+  return `<div class="todo-row ${t.status === 'done' ? 'completed' : ''} ${t.status === 'hold' ? 'on-hold' : ''}" data-todo-row="${t.id}"><button class="check ${t.status === 'done' ? 'done' : ''} ${t.status === 'hold' ? 'hold' : ''}" data-toggle="${t.id}">${check}</button><div><div class="todo-title">${escapeHtml(t.title)}</div><div class="todo-meta"><span class="priority ${t.priority}">${priorityLabel(t.priority)}</span><span>·</span><span>${escapeHtml(t.estimate || '예상 시간 미정')}</span>${t.due ? `<span>·</span><span class="todo-due">${escapeHtml(t.due.replace('T', ' '))}</span>` : ''}<span>·</span><span>${statusLabel(t.status)}</span><span>·</span><span class="todo-modified" title="${escapeHtml(commitTitle)}">${escapeHtml(changeInfo)}</span></div></div><div class="todo-actions">${noteButtonMarkup(`data-note-todo="${t.id}"`, Boolean(t.notePath))}<button class="row-action" data-edit="${t.id}">편집</button><button class="row-action" data-delete="${t.id}">삭제</button></div></div>`;
 }
 
 function renderTodos(file) {
@@ -58,6 +58,12 @@ function renderTodos(file) {
     b.onclick = (e) => {
       e.stopPropagation();
       deleteTodo(b.dataset.delete);
+    };
+  });
+  document.querySelectorAll('[data-note-todo]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      openNoteEditor({ kind: 'todo', projectId: project().id, todoId: b.dataset.noteTodo });
     };
   });
   document.querySelectorAll('[data-todo-row]').forEach((row) => {

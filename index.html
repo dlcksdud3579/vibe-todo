@@ -19,6 +19,7 @@
         <nav id="project-nav" class="project-nav"></nav>
         <button id="new-project" class="add-project"><span>＋</span> 새 프로젝트</button>
         <div class="sidebar-footer">
+          <button id="obsidian-settings" class="text-button">◇ Obsidian 연동</button>
           <button id="export-data" class="text-button">↗ 백업 내보내기</button>
           <label class="text-button import-label">↙ 백업 가져오기<input id="import-data" type="file" accept="application/json" /></label>
         </div>
@@ -67,6 +68,7 @@
               <div class="divider"></div>
               <div class="panel-heading compact"><div><p class="eyebrow">QUICK NOTES</p><h2>메모</h2></div><button id="add-note" class="small-plus">＋</button></div>
               <div id="notes-list" class="notes-list"></div>
+              <button id="project-note" class="secondary-button project-note-button">◇ 관리사항 노트</button>
             </aside>
           </div>
         </div>
@@ -92,6 +94,7 @@
     <script src="src/holidays.js"></script>
     <script src="src/markdown.js"></script>
     <script src="src/ui.js"></script>
+    <script src="src/notes.js"></script>
     <script src="src/workspace.js"></script>
     <script src="src/todos.js"></script>
     <script src="src/project-view.js"></script>

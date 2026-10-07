@@ -3,6 +3,8 @@ const path = require('path');
 const { watch } = require('fs');
 const fs = require('fs/promises');
 const { spawn, execFile } = require('child_process');
+const { noteRelativePath, resolveNotePath } = require('./note-paths');
+const noteStore = require('./note-store');
 
 // Python은 나중에 python/dist 아래에 PyInstaller 결과물을 넣어 연결합니다.
 const PYTHON_BINARY = process.platform === 'win32' ? 'todo-bridge.exe' : 'todo-bridge';
@@ -265,6 +267,31 @@ ipcMain.handle('workspace:create-markdown', async (_event, { folderPath, fileNam
 ipcMain.handle('workspace:delete-markdown', async (_event, { folderPath, fileName }) => {
   try { await fs.unlink(safeMarkdownPath(folderPath, fileName)); return { ok: true }; }
   catch (error) { return { ok: false, error: describeFsError(error, { folderPath, fileName, action: 'delete' }) }; }
+});
+
+// --- Obsidian 메모 ---
+// Vault는 평범한 마크다운 폴더라서 TODO 폴더와 같은 방식으로 읽고 씁니다.
+// 경로 검증과 파일 처리는 note-paths.js / note-store.js에 있습니다.
+
+ipcMain.handle('notes:path-for', async (_event, payload = {}) => {
+  try { return { ok: true, relativePath: noteRelativePath(payload) }; }
+  catch (error) { return { ok: false, error: error.message }; }
+});
+
+ipcMain.handle('notes:read', async (_event, payload = {}) => noteStore.readNote(payload));
+ipcMain.handle('notes:write', async (_event, payload = {}) => noteStore.writeNote(payload));
+ipcMain.handle('notes:delete', async (_event, payload = {}) => noteStore.deleteNote(payload));
+ipcMain.handle('notes:list', async (_event, payload = {}) => noteStore.listNotes(payload));
+
+// Obsidian 앱에서 해당 노트를 엽니다. Vault가 Obsidian에 등록돼 있어야 합니다.
+ipcMain.handle('notes:open-obsidian', async (_event, { vaultPath, relativePath } = {}) => {
+  try {
+    const target = resolveNotePath(vaultPath, relativePath);
+    await shell.openExternal(`obsidian://open?path=${encodeURIComponent(target)}`);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: `Obsidian을 열 수 없습니다. Vault가 Obsidian에 등록돼 있는지 확인해주세요. (${error.message})` };
+  }
 });
 
 app.whenReady().then(() => {

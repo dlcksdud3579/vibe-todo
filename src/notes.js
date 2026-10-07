@@ -1,0 +1,209 @@
+// Obsidian Vault와 연동되는 메모 기능입니다.
+// - 메모의 원본은 Vault 안의 마크다운 파일이고, 앱은 열 때마다 파일을 다시 읽습니다. (양방향)
+// - 앱이 아는 정보(프로젝트·상태·일시)는 frontmatter로 적고, 본문은 사용자가 쓴 그대로 둡니다.
+
+// 메모를 붙인 대상은 Vault 기준 상대 경로만 기억합니다. 제목이 바뀌어도 같은 파일을 계속 씁니다.
+function vaultPath() {
+  return data.vaultPath || '';
+}
+
+function notesReady() {
+  return Boolean(vaultPath() && window.electronAPI?.readNote);
+}
+
+// 메모 기능을 쓸 수 없는 이유를 알려줍니다. 쓸 수 있으면 빈 문자열입니다.
+function notesBlockedReason() {
+  if (!window.electronAPI?.readNote) return '메모 연동은 Electron 앱에서 사용할 수 있습니다.';
+  if (!vaultPath()) return 'Obsidian Vault 경로를 먼저 설정해주세요. (사이드바 ◇ Obsidian 연동)';
+  return '';
+}
+
+const NOTE_KIND_LABEL = { todo: 'TODO', meeting: '회의', project: '관리사항' };
+
+// --- frontmatter ---
+
+function escapeYamlValue(value) {
+  const text = String(value ?? '').replace(/\r?\n/g, ' ').trim();
+  if (!text) return '""';
+  // YAML 평문 스칼라가 깨지는 경우(': ', ' #', 특수문자로 시작 등)만 따옴표로 감쌉니다.
+  // 'due: 2026-10-13T09:00'처럼 값 안에 붙어 있는 콜론은 그대로 둬도 안전합니다.
+  const needsQuote = /: |\s#|^[#\-?:,[\]{}&*!|>'"%@`]/.test(text) || /[:#]$/.test(text);
+  return needsQuote ? JSON.stringify(text) : text;
+}
+
+// 앱이 아는 메타데이터로 frontmatter를 만듭니다. Obsidian에서 속성·태그로 보입니다.
+function composeNote(meta, body) {
+  const tags = ['vibetodo', meta.kind || 'todo'].filter(Boolean);
+  const lines = [
+    '---',
+    `project: ${escapeYamlValue(meta.projectName)}`,
+    `type: ${meta.kind || 'todo'}`,
+    `title: ${escapeYamlValue(meta.title)}`,
+    ...(meta.status ? [`status: ${escapeYamlValue(statusLabel(meta.status))}`] : []),
+    ...(meta.due ? [`due: ${escapeYamlValue(meta.due)}`] : []),
+    `tags: [${tags.join(', ')}]`,
+    `updated: ${new Date().toISOString().slice(0, 16)}`,
+    '---',
+    ''
+  ];
+  const text = String(body ?? '').replace(/\s+$/, '');
+  return `${lines.join('\n')}\n${text}\n`;
+}
+
+// 파일에서 본문만 떼어냅니다. frontmatter가 없으면 전체가 본문입니다.
+function noteBody(content) {
+  const text = String(content ?? '');
+  const match = text.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/);
+  return (match ? text.slice(match[0].length) : text).replace(/^\s*\n/, '').replace(/\s+$/, '');
+}
+
+// 목록에서 보여줄 한 줄 미리보기입니다. (제목 머리말과 빈 줄은 건너뜁니다)
+function notePreview(content, limit = 60) {
+  const rows = noteBody(content)
+    .split(/\r?\n/)
+    .map((row) => row.trim())
+    .filter((row) => row.length);
+  // 제목 줄(# ...)은 파일 이름과 겹치므로 본문 첫 줄을 먼저 찾고, 없으면 제목을 씁니다.
+  const line = (rows.find((row) => !row.startsWith('#')) || rows[0] || '').replace(/^#+\s*/, '');
+  if (!line) return '';
+  return line.length > limit ? `${line.slice(0, limit)}…` : line;
+}
+
+// --- 메모 대상 ---
+
+// 메모를 붙일 대상(TODO/일정/프로젝트)을 공통 형태로 풀어냅니다.
+// ref는 { kind, projectId, todoId, itemId } 형태입니다.
+function noteTarget(ref) {
+  const p = data.projects.find((entry) => entry.id === ref.projectId) || project();
+  if (!p) return null;
+
+  if (ref.kind === 'project') {
+    return { owner: p, project: p, kind: 'project', title: `${p.name} 관리사항`, status: '', due: '' };
+  }
+  if (ref.kind === 'meeting') {
+    const item = (data.dashboardItems || []).find((entry) => entry.id === ref.itemId);
+    return item ? { owner: item, project: p, kind: 'meeting', title: item.title, status: item.status, due: item.date } : null;
+  }
+  const todo = allTodos(p).find((entry) => entry.id === ref.todoId);
+  return todo ? { owner: todo, project: p, kind: 'todo', title: todo.title, status: todo.status, due: todo.due || '' } : null;
+}
+
+// 대상에 이미 붙은 메모 경로를 쓰고, 없으면 제목·날짜로 새로 만듭니다.
+function noteRelativePathFor(target) {
+  if (target.owner.notePath) return target.owner.notePath;
+  return buildNoteRelativePath({
+    projectName: target.project.name,
+    kind: target.kind,
+    title: target.title,
+    date: target.due
+  });
+}
+
+// electron/note-paths.js와 같은 규칙입니다. (렌더러에서도 경로를 미리 계산해야 해서 함께 둡니다)
+function sanitizeNoteName(name, fallback = '메모') {
+  const cleaned = String(name || '')
+    .replace(/[\\/:*?"<>|#^[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '')
+    .replace(/\.+$/, '')
+    .slice(0, 80)
+    .trim();
+  return cleaned || fallback;
+}
+
+function buildNoteRelativePath({ projectName, kind = 'todo', title = '', date = '' } = {}) {
+  const folder = `VibeTodo/${sanitizeNoteName(projectName, '프로젝트')}`;
+  if (kind === 'project') return `${folder}/${sanitizeNoteName(`${projectName} 관리사항`, '관리사항')}.md`;
+  const day = String(date || '').match(/^\d{4}-\d{2}-\d{2}/)?.[0] || '';
+  const base = sanitizeNoteName(title, kind === 'meeting' ? '회의' : 'TODO');
+  return `${folder}/${day ? `${day} ` : ''}${base}.md`;
+}
+
+// --- 파일 입출력 ---
+
+async function readNoteFile(relativePath) {
+  const result = await window.electronAPI.readNote({ vaultPath: vaultPath(), relativePath });
+  if (!result.ok) {
+    toast(result.error);
+    return null;
+  }
+  return result;
+}
+
+async function writeNoteFile(relativePath, content) {
+  const result = await window.electronAPI.writeNote({ vaultPath: vaultPath(), relativePath, content });
+  if (!result.ok) toast(result.error);
+  return result.ok;
+}
+
+// --- 설정 ---
+
+function openVaultModal() {
+  modal(
+    'Obsidian 연동',
+    `<p class="modal-hint">메모는 Vault 안 <code>VibeTodo/&lt;프로젝트&gt;/</code> 폴더에 마크다운으로 저장됩니다. Obsidian에서 고친 내용도 앱에서 다시 읽어옵니다.</p>${pathField('vault', 'Obsidian Vault 경로', vaultPath(), '예: D:\\obsidian\\my-vault')}`,
+    async () => {
+      const input = document.querySelector('#m-vault-path').value;
+      if (!input.trim()) {
+        data.vaultPath = '';
+        save();
+        closeModal();
+        render();
+        return toast('Obsidian 연동을 해제했습니다.');
+      }
+      const validation = await validatedFolderPath(input);
+      if (!validation.ok) return toast(validation.error);
+      data.vaultPath = validation.path;
+      save();
+      closeModal();
+      render();
+      toast('Obsidian Vault를 연결했습니다.');
+    }
+  );
+  bindPathPicker('vault');
+}
+
+// --- 메모 편집 ---
+
+async function openNoteEditor(ref) {
+  const blocked = notesBlockedReason();
+  if (blocked) return toast(blocked);
+
+  const target = noteTarget(ref);
+  if (!target) return toast('메모를 붙일 대상을 찾지 못했습니다.');
+
+  const relativePath = noteRelativePathFor(target);
+  const file = await readNoteFile(relativePath);
+  if (!file) return;
+
+  const kindLabel = NOTE_KIND_LABEL[target.kind] || '메모';
+  modal(
+    `${kindLabel} 메모`,
+    `<p class="modal-hint">${escapeHtml(target.title)}</p><div class="form-field"><label>메모 (마크다운)</label><textarea id="m-note-body" class="note-editor" placeholder="회의 내용, 결정 사항, 다음 할 일...">${escapeHtml(file.content ? noteBody(file.content) : '')}</textarea></div><p class="note-path">${escapeHtml(relativePath)}${file.exists ? '' : ' · 저장하면 새로 만들어집니다'}</p><button type="button" id="m-open-obsidian" class="secondary-button" ${file.exists ? '' : 'disabled'}>Obsidian에서 열기</button>`,
+    async () => {
+      const body = document.querySelector('#m-note-body').value;
+      const meta = { projectName: target.project.name, kind: target.kind, title: target.title, status: target.status, due: target.due };
+      if (!body.trim() && !file.exists) {
+        closeModal();
+        return toast('내용이 없어 저장하지 않았습니다.');
+      }
+      if (!(await writeNoteFile(relativePath, composeNote(meta, body)))) return;
+      target.owner.notePath = relativePath;
+      save();
+      closeModal();
+      render();
+      toast('메모를 Vault에 저장했습니다.');
+    }
+  );
+
+  document.querySelector('#m-open-obsidian').onclick = async () => {
+    const result = await window.electronAPI.openInObsidian({ vaultPath: vaultPath(), relativePath });
+    if (!result.ok) toast(result.error);
+  };
+}
+
+// 메모가 붙어 있는지 표시하는 버튼 마크업입니다.
+function noteButtonMarkup(dataAttribute, hasNote) {
+  return `<button class="row-action note-action ${hasNote ? 'has-note' : ''}" ${dataAttribute} title="${hasNote ? '메모 보기' : '메모 추가'}">${hasNote ? '✎ 메모' : '메모'}</button>`;
+}

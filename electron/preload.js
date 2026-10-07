@@ -12,5 +12,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readMarkdownFolder: (folderPath) => ipcRenderer.invoke('workspace:read-markdown-folder', folderPath),
   writeMarkdown: (payload) => ipcRenderer.invoke('workspace:write-markdown', payload),
   createMarkdown: (payload) => ipcRenderer.invoke('workspace:create-markdown', payload),
-  deleteMarkdown: (payload) => ipcRenderer.invoke('workspace:delete-markdown', payload)
+  deleteMarkdown: (payload) => ipcRenderer.invoke('workspace:delete-markdown', payload),
+  noteRelativePath: (payload) => ipcRenderer.invoke('notes:path-for', payload),
+  readNote: (payload) => ipcRenderer.invoke('notes:read', payload),
+  writeNote: (payload) => ipcRenderer.invoke('notes:write', payload),
+  deleteNote: (payload) => ipcRenderer.invoke('notes:delete', payload),
+  listNotes: (payload) => ipcRenderer.invoke('notes:list', payload),
+  openInObsidian: (payload) => ipcRenderer.invoke('notes:open-obsidian', payload)
 });

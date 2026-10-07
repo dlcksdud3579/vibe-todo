@@ -53,6 +53,8 @@ function separateProjectPaths(result) {
 
 function withDefaults(result) {
   if (!Array.isArray(result.dashboardItems)) result.dashboardItems = [];
+  // Obsidian Vault 경로입니다. 비어 있으면 메모 연동이 꺼진 상태입니다.
+  if (typeof result.vaultPath !== 'string') result.vaultPath = '';
   // 예전 버전에서 저장한 주간 보고서는 백업 호환을 위해 그대로 보존합니다.
   if (!Array.isArray(result.weeklyReports)) result.weeklyReports = [];
   return separateProjectPaths(result);

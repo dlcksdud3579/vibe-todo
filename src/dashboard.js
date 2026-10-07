@@ -122,10 +122,14 @@ function weekDays() {
 
 function dashboardItemMarkup(item) {
   const projectName = data.projects.find((p) => p.id === item.projectId)?.name;
-  return `<div class="dashboard-item ${item.status === 'done' ? 'completed' : ''} ${item.status === 'hold' ? 'on-hold' : ''}"><button class="dashboard-check ${item.status === 'done' ? 'done' : ''}" data-dashboard-toggle="${item.id}">${item.status === 'done' ? '✓' : ''}</button><div class="dashboard-item-main"><div class="dashboard-item-title">${escapeHtml(item.title)}</div><div class="todo-meta"><span class="dashboard-type ${item.type}">${dashboardTypeLabel(item.type)}</span>${projectName ? `<span>·</span><span>${escapeHtml(projectName)}</span>` : ''}${item.memo ? `<span>·</span><span>${escapeHtml(item.memo)}</span>` : ''}</div></div><span class="dashboard-status ${item.status}">${statusLabel(item.status)}</span><button class="row-action" data-dashboard-edit="${item.id}">편집</button><button class="row-action" data-dashboard-delete="${item.id}">삭제</button></div>`;
+  return `<div class="dashboard-item ${item.status === 'done' ? 'completed' : ''} ${item.status === 'hold' ? 'on-hold' : ''}"><button class="dashboard-check ${item.status === 'done' ? 'done' : ''}" data-dashboard-toggle="${item.id}">${item.status === 'done' ? '✓' : ''}</button><div class="dashboard-item-main"><div class="dashboard-item-title">${escapeHtml(item.title)}</div><div class="todo-meta"><span class="dashboard-type ${item.type}">${dashboardTypeLabel(item.type)}</span>${projectName ? `<span>·</span><span>${escapeHtml(projectName)}</span>` : ''}${item.memo ? `<span>·</span><span>${escapeHtml(item.memo)}</span>` : ''}</div></div><span class="dashboard-status ${item.status}">${statusLabel(item.status)}</span>${noteButtonMarkup(`data-note-item="${item.id}"`, Boolean(item.notePath))}<button class="row-action" data-dashboard-edit="${item.id}">편집</button><button class="row-action" data-dashboard-delete="${item.id}">삭제</button></div>`;
 }
 
 function bindDashboardItemActions() {
+  document.querySelectorAll('[data-note-item]').forEach((b) => {
+    const item = (data.dashboardItems || []).find((entry) => entry.id === b.dataset.noteItem);
+    b.onclick = () => openNoteEditor({ kind: 'meeting', projectId: item?.projectId, itemId: b.dataset.noteItem });
+  });
   document.querySelectorAll('[data-dashboard-toggle]').forEach((b) => {
     b.onclick = () => toggleDashboardItem(b.dataset.dashboardToggle);
   });
@@ -187,13 +191,17 @@ function renderDashboardMainTodos() {
     ? rows
         .map(({ project: p, todo }) => {
           const check = todo.status === 'done' ? '✓' : todo.status === 'hold' ? '›' : '';
-          return `<div class="dashboard-item ${todo.status === 'done' ? 'completed' : ''} ${todo.status === 'hold' ? 'on-hold' : ''}"><button class="dashboard-check ${todo.status === 'done' ? 'done' : ''}" data-main-toggle="${p.id}|${todo.id}">${check}</button><div class="dashboard-item-main"><div class="dashboard-item-title">${escapeHtml(todo.title)}</div><div class="todo-meta"><span class="dashboard-type development">개발</span><span>·</span><span>${escapeHtml(p.name)}</span><span>·</span><span>${statusLabel(todo.status)}</span>${todo.due ? `<span>·</span><span class="todo-due">${escapeHtml(todo.due.replace('T', ' '))}</span>` : ''}</div></div><button class="row-action" data-main-edit="${p.id}|${todo.id}">편집</button><button class="row-action" data-main-project="${p.id}">프로젝트 열기</button></div>`;
+          return `<div class="dashboard-item ${todo.status === 'done' ? 'completed' : ''} ${todo.status === 'hold' ? 'on-hold' : ''}"><button class="dashboard-check ${todo.status === 'done' ? 'done' : ''}" data-main-toggle="${p.id}|${todo.id}">${check}</button><div class="dashboard-item-main"><div class="dashboard-item-title">${escapeHtml(todo.title)}</div><div class="todo-meta"><span class="dashboard-type development">개발</span><span>·</span><span>${escapeHtml(p.name)}</span><span>·</span><span>${statusLabel(todo.status)}</span>${todo.due ? `<span>·</span><span class="todo-due">${escapeHtml(todo.due.replace('T', ' '))}</span>` : ''}</div></div>${noteButtonMarkup(`data-note-main="${p.id}|${todo.id}"`, Boolean(todo.notePath))}<button class="row-action" data-main-edit="${p.id}|${todo.id}">편집</button><button class="row-action" data-main-project="${p.id}">프로젝트 열기</button></div>`;
         })
         .join('')
     : '<div class="empty">진행할 프로젝트 메인 TODO가 없습니다.</div>';
 
   document.querySelectorAll('[data-main-toggle]').forEach((b) => {
     b.onclick = () => toggleMainTodo(b.dataset.mainToggle);
+  });
+  document.querySelectorAll('[data-note-main]').forEach((b) => {
+    const [projectId, todoId] = b.dataset.noteMain.split('|');
+    b.onclick = () => openNoteEditor({ kind: 'todo', projectId, todoId });
   });
   document.querySelectorAll('[data-main-edit]').forEach((b) => {
     b.onclick = () => openMainTodoModal(b.dataset.mainEdit);
