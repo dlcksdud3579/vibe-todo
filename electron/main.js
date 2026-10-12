@@ -5,6 +5,7 @@ const fs = require('fs/promises');
 const { spawn, execFile } = require('child_process');
 const { noteRelativePath, resolveNotePath } = require('./note-paths');
 const noteStore = require('./note-store');
+const noteWatch = require('./note-watch');
 
 // Python은 나중에 python/dist 아래에 PyInstaller 결과물을 넣어 연결합니다.
 const PYTHON_BINARY = process.platform === 'win32' ? 'todo-bridge.exe' : 'todo-bridge';
@@ -279,7 +280,21 @@ ipcMain.handle('notes:path-for', async (_event, payload = {}) => {
 });
 
 ipcMain.handle('notes:read', async (_event, payload = {}) => noteStore.readNote(payload));
-ipcMain.handle('notes:write', async (_event, payload = {}) => noteStore.writeNote(payload));
+ipcMain.handle('notes:write', async (_event, payload = {}) => {
+  const result = await noteStore.writeNote(payload);
+  // 앱이 방금 쓴 변경은 감시 알림에서 걸러냅니다.
+  if (result.ok) noteWatch.markSelfWrite(result.modifiedAt);
+  return result;
+});
+
+// 편집 중인 메모 파일을 지켜보다가 Obsidian 쪽 변경을 렌더러로 알립니다.
+ipcMain.handle('notes:watch', async (event, payload = {}) =>
+  noteWatch.watchNote(payload, (change) => {
+    if (!event.sender.isDestroyed()) event.sender.send('notes:changed', change);
+  })
+);
+
+ipcMain.handle('notes:unwatch', async () => noteWatch.stopWatch());
 ipcMain.handle('notes:delete', async (_event, payload = {}) => noteStore.deleteNote(payload));
 ipcMain.handle('notes:list', async (_event, payload = {}) => noteStore.listNotes(payload));
 

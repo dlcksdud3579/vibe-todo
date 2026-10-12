@@ -174,6 +174,36 @@ function openNoteConflictModal({ relativePath, conflict, current, onOverwrite, o
   document.querySelector('#m-conflict-overwrite').onclick = onOverwrite;
 }
 
+// --- 편집 중 실시간 감지 ---
+
+// 편집 모달이 열려 있는 동안만 파일을 지켜봅니다. 모달이 닫히면 감시도 끝냅니다.
+let noteChangeUnsubscribe = null;
+let noteModalObserver = null;
+
+function stopNoteWatch() {
+  noteChangeUnsubscribe?.();
+  noteChangeUnsubscribe = null;
+  noteModalObserver?.disconnect();
+  noteModalObserver = null;
+  void window.electronAPI?.unwatchNote?.();
+}
+
+function startNoteWatch(relativePath, onChange) {
+  if (!window.electronAPI?.watchNote) return;
+  stopNoteWatch();
+  void window.electronAPI.watchNote({ vaultPath: vaultPath(), relativePath });
+  noteChangeUnsubscribe = window.electronAPI.onNoteChanged((change) => {
+    if (change?.relativePath === relativePath) onChange(change);
+  });
+
+  // 모달이 사라지면(저장·취소·바깥 클릭) 감시를 정리합니다.
+  const root = document.querySelector('#modal-root');
+  noteModalObserver = new MutationObserver(() => {
+    if (!root.querySelector('#m-note-body') && !root.querySelector('#m-conflict-overwrite')) stopNoteWatch();
+  });
+  noteModalObserver.observe(root, { childList: true, subtree: true });
+}
+
 // --- 설정 ---
 
 function openVaultModal() {
@@ -217,7 +247,7 @@ async function openNoteEditor(ref) {
   const kindLabel = NOTE_KIND_LABEL[target.kind] || '메모';
   modal(
     `${kindLabel} 메모`,
-    `<p class="modal-hint">${escapeHtml(target.title)}</p><div class="form-field"><label>메모 (마크다운)</label><textarea id="m-note-body" class="note-editor" placeholder="회의 내용, 결정 사항, 다음 할 일...">${escapeHtml(file.content ? noteBody(file.content) : '')}</textarea></div><p class="note-path">${escapeHtml(relativePath)}${file.exists ? '' : ' · 저장하면 새로 만들어집니다'}</p><button type="button" id="m-open-obsidian" class="secondary-button" ${file.exists ? '' : 'disabled'}>Obsidian에서 열기</button>`,
+    `<p class="modal-hint">${escapeHtml(target.title)}</p><div class="note-alert" id="m-note-alert" hidden></div><div class="form-field"><label>메모 (마크다운)</label><textarea id="m-note-body" class="note-editor" placeholder="회의 내용, 결정 사항, 다음 할 일...">${escapeHtml(file.content ? noteBody(file.content) : '')}</textarea></div><p class="note-path">${escapeHtml(relativePath)}${file.exists ? '' : ' · 저장하면 새로 만들어집니다'}</p><button type="button" id="m-open-obsidian" class="secondary-button" ${file.exists ? '' : 'disabled'}>Obsidian에서 열기</button>`,
     async () => {
       const body = document.querySelector('#m-note-body').value;
       const meta = { projectName: target.project.name || '공통', kind: target.kind, title: target.title, status: target.status, due: target.due };
@@ -262,6 +292,25 @@ async function openNoteEditor(ref) {
     const result = await window.electronAPI.openInObsidian({ vaultPath: vaultPath(), relativePath });
     if (!result.ok) toast(result.error);
   };
+
+  // 편집하는 동안 Obsidian이 같은 파일을 고치면 바로 알립니다.
+  // 입력 중인 내용은 건드리지 않고, 불러올지는 사용자가 고릅니다.
+  startNoteWatch(relativePath, (change) => {
+    const alert = document.querySelector('#m-note-alert');
+    if (!alert) return;
+    alert.innerHTML = change.exists
+      ? '<span>Obsidian에서 이 메모가 바뀌었습니다.</span><button type="button" id="m-note-reload">불러오기</button>'
+      : '<span>Obsidian에서 이 메모가 지워졌거나 옮겨졌습니다.</span>';
+    alert.hidden = false;
+
+    const reload = document.querySelector('#m-note-reload');
+    if (reload) {
+      reload.onclick = () => {
+        closeModal();
+        void openNoteEditor(ref);
+      };
+    }
+  });
 }
 
 // 메모가 붙어 있는지 표시하는 버튼 마크업입니다.

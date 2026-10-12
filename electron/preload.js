@@ -18,5 +18,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   writeNote: (payload) => ipcRenderer.invoke('notes:write', payload),
   deleteNote: (payload) => ipcRenderer.invoke('notes:delete', payload),
   listNotes: (payload) => ipcRenderer.invoke('notes:list', payload),
-  openInObsidian: (payload) => ipcRenderer.invoke('notes:open-obsidian', payload)
+  openInObsidian: (payload) => ipcRenderer.invoke('notes:open-obsidian', payload),
+  watchNote: (payload) => ipcRenderer.invoke('notes:watch', payload),
+  unwatchNote: () => ipcRenderer.invoke('notes:unwatch'),
+  onNoteChanged: (callback) => {
+    const handler = (_event, change) => callback(change);
+    ipcRenderer.on('notes:changed', handler);
+    return () => ipcRenderer.removeListener('notes:changed', handler);
+  }
 });
