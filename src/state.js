@@ -46,6 +46,8 @@ function separateProjectPaths(result) {
     if (!p.projectPath || (migrating && p.projectPath === p.folderPath)) p.projectPath = '';
     if (p.fileTabsHidden && p.fileTabsCompact === undefined) p.fileTabsCompact = true;
     delete p.fileTabsHidden;
+    // 예전 버전이 저장해 둔 조회 중 플래그를 걷어냅니다.
+    delete p.gitStatusChecking;
   });
   result.pathModelVersion = 2;
   return result;
@@ -77,8 +79,12 @@ let filter = 'all';
 let todoSort = 'status';
 let viewMode = 'dashboard';
 
+// Git 조회 중 플래그처럼 실행 중에만 의미가 있는 값은 저장하지 않습니다.
+// 저장되면 다음 실행에서 조회가 영구히 건너뛰어집니다.
+const TRANSIENT_KEYS = new Set(['gitStatusChecking']);
+
 function persist() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data, (key, value) => (TRANSIENT_KEYS.has(key) ? undefined : value)));
 }
 
 function save() {
