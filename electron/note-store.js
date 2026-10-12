@@ -24,12 +24,39 @@ async function readNote({ vaultPath, relativePath } = {}) {
   }
 }
 
-async function writeNote({ vaultPath, relativePath, content = '' } = {}) {
+// 앱이 읽은 뒤 Obsidian에서 파일이 바뀌었는지 확인합니다.
+// base* 값은 읽을 때 받은 상태이고, 지금 파일 상태와 다르면 덮어쓰지 않고 충돌로 알립니다.
+async function detectConflict(target, { baseModifiedAt, baseExists }) {
+  if (baseModifiedAt === undefined && baseExists === undefined) return null;
+
+  let current = null;
+  try {
+    const [content, stat] = await Promise.all([fs.readFile(target, 'utf8'), fs.stat(target)]);
+    current = { content, modifiedAt: stat.mtime.toISOString() };
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
+
+  if (!current) {
+    // 앱이 읽을 때 있던 파일이 사라졌습니다. (Obsidian에서 삭제·이동)
+    return baseExists ? { reason: 'deleted', current: null } : null;
+  }
+  if (!baseExists) return { reason: 'created', current };
+  if (baseModifiedAt && current.modifiedAt !== baseModifiedAt) return { reason: 'modified', current };
+  return null;
+}
+
+async function writeNote({ vaultPath, relativePath, content = '', baseModifiedAt, baseExists, force = false } = {}) {
   try {
     const target = resolveNotePath(vaultPath, relativePath);
+    if (!force) {
+      const conflict = await detectConflict(target, { baseModifiedAt, baseExists });
+      if (conflict) return { ok: false, conflict: conflict.reason, current: conflict.current, relativePath };
+    }
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, content, 'utf8');
-    return { ok: true, relativePath };
+    const stat = await fs.stat(target);
+    return { ok: true, relativePath, modifiedAt: stat.mtime.toISOString() };
   } catch (error) {
     return { ok: false, error: describeNoteError(error, { vaultPath, relativePath }) };
   }

@@ -137,10 +137,41 @@ async function readNoteFile(relativePath) {
   return result;
 }
 
-async function writeNoteFile(relativePath, content) {
-  const result = await window.electronAPI.writeNote({ vaultPath: vaultPath(), relativePath, content });
-  if (!result.ok) toast(result.error);
-  return result.ok;
+// base는 모달을 열 때 읽은 파일 상태입니다. 그 사이 Obsidian에서 파일이 바뀌면 덮어쓰지 않고 충돌을 돌려받습니다.
+async function writeNoteFile(relativePath, content, base = {}, force = false) {
+  const result = await window.electronAPI.writeNote({
+    vaultPath: vaultPath(),
+    relativePath,
+    content,
+    baseModifiedAt: base.modifiedAt,
+    baseExists: base.exists,
+    force
+  });
+  if (!result.ok && !result.conflict) toast(result.error);
+  return result;
+}
+
+const CONFLICT_MESSAGE = {
+  modified: 'Obsidian에서 이 메모가 수정됐습니다. 지금 저장하면 그 수정이 사라집니다.',
+  created: 'Obsidian에서 같은 이름의 메모가 새로 만들어졌습니다. 지금 저장하면 그 내용이 사라집니다.',
+  deleted: 'Obsidian에서 이 메모가 지워졌거나 옮겨졌습니다.'
+};
+
+// 충돌을 사용자에게 알리고 어떻게 할지 고르게 합니다. 고르기 전에는 아무것도 쓰지 않습니다.
+function openNoteConflictModal({ relativePath, conflict, current, onOverwrite, onReload }) {
+  const obsidianText = current ? noteBody(current.content) : '';
+  modal(
+    '메모가 바뀌었습니다',
+    `<p class="modal-hint">${CONFLICT_MESSAGE[conflict] || CONFLICT_MESSAGE.modified}</p>` +
+      (current
+        ? `<div class="form-field"><label>Obsidian의 현재 내용</label><textarea class="note-editor" readonly>${escapeHtml(obsidianText)}</textarea></div>`
+        : '') +
+      `<p class="note-path">${escapeHtml(relativePath)}</p><div class="conflict-actions"><button type="button" id="m-conflict-reload" class="secondary-button">Obsidian 내용 불러오기</button><button type="button" id="m-conflict-overwrite" class="secondary-button danger-button">내 내용으로 덮어쓰기</button></div>`,
+    () => closeModal()
+  );
+  makeModalReadOnly('취소');
+  document.querySelector('#m-conflict-reload').onclick = onReload;
+  document.querySelector('#m-conflict-overwrite').onclick = onOverwrite;
 }
 
 // --- 설정 ---
@@ -194,12 +225,36 @@ async function openNoteEditor(ref) {
         closeModal();
         return toast('내용이 없어 저장하지 않았습니다.');
       }
-      if (!(await writeNoteFile(relativePath, composeNote(meta, body)))) return;
-      target.owner.notePath = relativePath;
-      save();
-      closeModal();
-      render();
-      toast('메모를 Vault에 저장했습니다.');
+
+      const finish = () => {
+        target.owner.notePath = relativePath;
+        save();
+        closeModal();
+        render();
+        toast('메모를 Vault에 저장했습니다.');
+      };
+
+      const result = await writeNoteFile(relativePath, composeNote(meta, body), file);
+      if (result.ok) return finish();
+      if (!result.conflict) return;
+
+      openNoteConflictModal({
+        relativePath,
+        conflict: result.conflict,
+        current: result.current,
+        // 내 내용으로 덮어쓰기: 사용자가 Obsidian 내용을 확인한 뒤에만 실행됩니다.
+        onOverwrite: async () => {
+          const forced = await writeNoteFile(relativePath, composeNote(meta, body), file, true);
+          if (!forced.ok) return;
+          finish();
+        },
+        // Obsidian 내용 불러오기: 내 수정은 버리고 편집기를 파일 내용으로 다시 엽니다.
+        onReload: () => {
+          closeModal();
+          toast('Obsidian의 내용을 다시 불러왔습니다.');
+          void openNoteEditor(ref);
+        }
+      });
     }
   );
 
