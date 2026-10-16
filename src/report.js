@@ -108,6 +108,97 @@ function summaryMarkup(summary) {
   return `<section class="report-summary"><h3>요약 <small>${escapeHtml(summary.period.start)} ~ ${escapeHtml(summary.period.end)}</small></h3><p class="report-summary-line">총 ${summary.total}개 커밋 · 프로젝트 ${summary.projectCount}개 · 작업일 ${summary.activeDays}일</p><div class="report-summary-chips">${projects}</div><div class="report-summary-chips">${types}</div></section>`;
 }
 
+
+// 선택한 기간 안에 들어오는 TODO 일정을 모읍니다.
+// 주간 대시보드 항목이 우선이고, 대시보드에 올라오지 않은 TODO는 일시(due)로 끌어옵니다.
+function periodScheduleRows(period) {
+  const inPeriod = (date) => Boolean(date) && date >= period.start && date <= period.end;
+  const rows = [];
+  const linkedKeys = new Set();
+
+  (data.dashboardItems || []).forEach((item) => {
+    if (item.mainTodoId && item.projectId) linkedKeys.add(`${item.projectId}|${item.mainTodoId}`);
+    if (!inPeriod(item.date)) return;
+    rows.push({
+      date: item.date,
+      title: item.title,
+      type: item.type || 'other',
+      typeLabel: dashboardTypeLabel(item.type),
+      status: item.status,
+      projectName: data.projects.find((p) => p.id === item.projectId)?.name || '',
+      memo: item.memo || ''
+    });
+  });
+
+  data.projects.forEach((p) => {
+    (p.files || []).forEach((file) => {
+      (file.todos || []).forEach((todo) => {
+        // 대시보드 항목으로 이미 올라온 메인 TODO는 중복으로 싣지 않습니다.
+        if (linkedKeys.has(`${p.id}|${todo.id}`)) return;
+        const date = todoDueDate(todo);
+        if (!inPeriod(date)) return;
+        rows.push({ date, title: todo.title, type: 'development', typeLabel: '개발', status: todo.status, projectName: p.name, memo: file.name || '' });
+      });
+    });
+  });
+
+  return rows.sort((a, b) => a.date.localeCompare(b.date) || statusRank(a.status) - statusRank(b.status));
+}
+
+const WEEKDAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
+
+function weekdayName(dateText) {
+  const date = new Date(`${dateText}T00:00`);
+  return Number.isNaN(date.getTime()) ? '' : WEEKDAY_NAMES[date.getDay()];
+}
+
+// 날짜별로 묶은 [{date, rows}] 목록입니다.
+function groupScheduleByDate(rows) {
+  const groups = [];
+  rows.forEach((row) => {
+    const last = groups[groups.length - 1];
+    if (last && last.date === row.date) last.rows.push(row);
+    else groups.push({ date: row.date, rows: [row] });
+  });
+  return groups;
+}
+
+function scheduleMarkup(period, rows) {
+  const head = `<h3>TODO 일정 <small>${escapeHtml(period.start)} ~ ${escapeHtml(period.end)}</small></h3>`;
+  if (!rows.length) {
+    return `<section class="report-schedule">${head}<div class="activity-muted">해당 기간에 등록된 TODO 일정이 없습니다.</div></section>`;
+  }
+  const done = rows.filter((row) => row.status === 'done').length;
+  const body = groupScheduleByDate(rows)
+    .map((group) => {
+      const holiday = holidayLabel(group.date);
+      const items = group.rows
+        .map((row) => `<div class="report-schedule-item ${row.status === 'done' ? 'completed' : ''}"><span class="dashboard-type ${row.type}">${escapeHtml(row.typeLabel)}</span><b>${escapeHtml(row.title)}</b>${row.projectName ? `<span class="report-schedule-project">${escapeHtml(row.projectName)}</span>` : ''}<span class="dashboard-status ${row.status}">${statusLabel(row.status)}</span></div>`)
+        .join('');
+      return `<div class="report-schedule-day"><div class="report-schedule-date">${escapeHtml(group.date)} (${escapeHtml(weekdayName(group.date))})${holiday ? ` <em>${escapeHtml(holiday)}</em>` : ''}<span>${group.rows.length}개</span></div>${items}</div>`;
+    })
+    .join('');
+  return `<section class="report-schedule">${head}<p class="report-summary-line">총 ${rows.length}건 · 완료 ${done}건 · 남음 ${rows.length - done}건</p>${body}</section>`;
+}
+
+// 보고서에 붙일 TODO 일정 평문입니다.
+function schedulePlainText(period, rows) {
+  const lines = [`■ TODO 일정 (${period.start} ~ ${period.end})`];
+  if (!rows.length) {
+    lines.push('- 해당 기간에 등록된 TODO 일정 없음');
+    return lines.join('\n');
+  }
+  const done = rows.filter((row) => row.status === 'done').length;
+  lines.push(`- 총 ${rows.length}건 · 완료 ${done}건 · 남음 ${rows.length - done}건`);
+  groupScheduleByDate(rows).forEach((group) => {
+    lines.push('', `[${group.date} (${weekdayName(group.date)})]`);
+    group.rows.forEach((row) => {
+      const project = row.projectName ? ` (${row.projectName})` : '';
+      lines.push(`- [${statusLabel(row.status)}] ${row.title}${project}`);
+    });
+  });
+  return lines.join('\n');
+}
 // 보고서에 그대로 붙여 넣을 수 있는 평문을 만듭니다. (파일 정보는 제외)
 function activityPlainText(summary) {
   const lines = [`■ Git 활동 (${summary.period.start} ~ ${summary.period.end})`];
@@ -146,7 +237,6 @@ async function loadAllProjectActivity(period) {
   const target = document.querySelector('#report-activity');
   if (!target) return;
   const requestId = ++activityRequestId;
-  target.innerHTML = '<div class="activity-muted">프로젝트별 Git 활동을 확인하는 중…</div>';
 
   const label = document.querySelector('#report-period-label');
   if (label) label.textContent = `${period.start} ~ ${period.end}`;
@@ -155,6 +245,11 @@ async function loadAllProjectActivity(period) {
     copyButton.disabled = true;
     copyButton.onclick = null;
   }
+
+  // TODO 일정은 로컬 데이터라 Git 조회를 기다리지 않고 먼저 그려 둡니다.
+  const scheduleRows = periodScheduleRows(period);
+  const schedule = scheduleMarkup(period, scheduleRows);
+  target.innerHTML = `${schedule}<div class="activity-muted">프로젝트별 Git 활동을 확인하는 중…</div>`;
 
   const rows = await Promise.all(
     data.projects.map(async (p) => {
@@ -168,15 +263,21 @@ async function loadAllProjectActivity(period) {
 
   const visible = rows.filter((row) => !row.skip);
   if (!visible.length) {
-    target.innerHTML = '<div class="activity-muted">프로젝트 경로가 연결된 항목이 없습니다.</div>';
+    target.innerHTML = `${schedule}<div class="activity-muted">프로젝트 경로가 연결된 항목이 없습니다.</div>`;
+    if (copyButton) {
+      copyButton.disabled = false;
+      copyButton.onclick = () => copyActivityText(schedulePlainText(period, scheduleRows));
+    }
     return;
   }
   const summary = activitySummary(period, visible);
-  target.innerHTML = summaryMarkup(summary) + visible.map(({ project: p, result }) => projectActivityMarkup(p, result)).join('');
+  target.innerHTML = schedule + summaryMarkup(summary) + visible.map(({ project: p, result }) => projectActivityMarkup(p, result)).join('');
 
   if (copyButton) {
     copyButton.disabled = false;
-    copyButton.onclick = () => copyActivityText(activityPlainText(summary));
+    copyButton.onclick = () => copyActivityText(`${schedulePlainText(period, scheduleRows)}
+
+${activityPlainText(summary)}`);
   }
 }
 
@@ -234,8 +335,8 @@ function openReportComposer(offset = 0) {
   const presetKey = `period-${offset}`;
   const period = presetPeriod(presetKey) || reportPeriod(offset);
   modal(
-    'Git 활동 확인',
-    `${periodPickerMarkup(presetKey, period)}<p class="report-period">확인 기간: <b id="report-period-label">${escapeHtml(period.start)} ~ ${escapeHtml(period.end)}</b><br>내 계정(Git user.email)으로 남긴 커밋만 표시하며, 병합 커밋과 수정 파일 정보는 제외합니다.</p><div class="report-toolbar"><button id="report-copy" type="button" class="secondary-button" disabled>⧉ 내용 복사</button></div><div id="report-activity" class="report-activity"><div class="activity-muted">Git 수정 내역을 확인하는 중…</div></div>`,
+    '기간 활동 확인',
+    `${periodPickerMarkup(presetKey, period)}<p class="report-period">확인 기간: <b id="report-period-label">${escapeHtml(period.start)} ~ ${escapeHtml(period.end)}</b><br>내 계정(Git user.email)으로 남긴 커밋만 표시하며, 병합 커밋과 수정 파일 정보는 제외합니다.</p><div class="report-toolbar"><button id="report-copy" type="button" class="secondary-button" disabled>⧉ 내용 복사</button></div><div id="report-activity" class="report-activity"><div class="activity-muted">TODO 일정과 Git 수정 내역을 확인하는 중…</div></div>`,
     () => closeModal()
   );
   makeModalReadOnly();
