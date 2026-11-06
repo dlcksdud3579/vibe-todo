@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getGitStatus: (folderPath) => ipcRenderer.invoke('git:is-repo', folderPath),
   getGitFileMeta: (payload) => ipcRenderer.invoke('git:file-meta', payload),
   readMarkdownFolder: (folderPath) => ipcRenderer.invoke('workspace:read-markdown-folder', folderPath),
+  saveWorkspaceState: (serialized) => ipcRenderer.invoke('workspace:save-state', serialized),
   writeMarkdown: (payload) => ipcRenderer.invoke('workspace:write-markdown', payload),
   createMarkdown: (payload) => ipcRenderer.invoke('workspace:create-markdown', payload),
   deleteMarkdown: (payload) => ipcRenderer.invoke('workspace:delete-markdown', payload),

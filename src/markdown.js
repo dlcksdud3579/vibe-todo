@@ -6,6 +6,11 @@ const TODO_LINE = /^(\s*[-*+]\s+)\[([ xX>])\]\s+(.*)$/;
 const TABLE_ROW = /^(\s*)\|(.*)\|\s*$/;
 const TABLE_CELL_TODO = /^\[([ xX>])\]\s*(.*)$/;
 
+// 브라우저에서는 state.js의 uid를, Node(MCP 서버)에서는 자체 생성기를 씁니다.
+function todoUid() {
+  return typeof uid === 'function' ? uid() : Math.random().toString(36).slice(2, 9);
+}
+
 function markerToStatus(marker) {
   if (marker.toLowerCase() === 'x') return 'done';
   if (marker === '>') return 'hold';
@@ -66,7 +71,7 @@ function parseListTodo(line, lineIndex) {
   // 목록형 예상 시간은 제목 끝의 괄호입니다. 예: 작업 (30분)
   const fields = extractTodoFields(match[3], /\s+\(([^)]+)\)$/);
   return {
-    id: uid(),
+    id: todoUid(),
     ...fields,
     status: markerToStatus(match[2]),
     lineIndex,
@@ -95,7 +100,7 @@ function parseTableTodo(line, lineIndex) {
 
   const title = [label, fields.title].filter(Boolean).join(' ');
   return {
-    id: uid(),
+    id: todoUid(),
     ...fields,
     title,
     status: markerToStatus(cellMatch[1]),
@@ -191,4 +196,19 @@ function appendTodoLine(file, todo) {
   file.content = `${(file.content || '').replace(/\s*$/, '')}\n${markdownLine(todo)}\n`;
   todo.lineIndex = file.content.split(/\r?\n/).length - 2;
   return todo;
+}
+
+// Node에서 require할 수 있게 내보냅니다. 브라우저에서는 module이 없어 건너뜁니다.
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    parseMarkdown,
+    markdownLine,
+    lineStatusMarker,
+    syncFileContent,
+    markChangedTodoStatuses,
+    setTodoStatus,
+    appendTodoLine,
+    markerToStatus,
+    statusToMarker
+  };
 }

@@ -19,6 +19,21 @@ npm start
 - JSON 백업 및 복원
 - Electron IPC 기반 Python 브리지 확장 구조
 
+## 테스트
+
+```bash
+npm test
+```
+
+## MCP 서버
+
+앱의 TODO와 Obsidian 메모를 MCP 도구로 노출하는 stdio 서버가 `mcp/` 에 있습니다.
+설정 방법과 도구 목록은 [`mcp/README.md`](mcp/README.md)를 참고하세요.
+
+```bash
+npm run mcp
+```
+
 ## 빌드
 
 ```bash

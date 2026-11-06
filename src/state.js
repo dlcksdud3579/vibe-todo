@@ -83,8 +83,26 @@ let viewMode = 'dashboard';
 // 저장되면 다음 실행에서 조회가 영구히 건너뛰어집니다.
 const TRANSIENT_KEYS = new Set(['gitStatusChecking']);
 
+// 워크스페이스 사본을 디스크에 남기는 간격입니다. 저장이 잦아 묶어서 씁니다.
+const MIRROR_DELAY_MS = 500;
+let mirrorTimer = null;
+
+// 앱 밖(MCP 서버)에서 프로젝트 목록과 TODO 폴더 경로를 읽을 수 있게 사본을 남깁니다.
+// 실패해도 앱 동작에는 영향이 없으므로 조용히 넘어갑니다.
+function mirrorWorkspace(serialized) {
+  if (!window.electronAPI?.saveWorkspaceState) return;
+  clearTimeout(mirrorTimer);
+  mirrorTimer = setTimeout(() => {
+    Promise.resolve(window.electronAPI.saveWorkspaceState(serialized)).catch((error) => {
+      console.warn('워크스페이스 사본 저장 실패', error);
+    });
+  }, MIRROR_DELAY_MS);
+}
+
 function persist() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data, (key, value) => (TRANSIENT_KEYS.has(key) ? undefined : value)));
+  const serialized = JSON.stringify(data, (key, value) => (TRANSIENT_KEYS.has(key) ? undefined : value));
+  localStorage.setItem(STORAGE_KEY, serialized);
+  mirrorWorkspace(serialized);
 }
 
 function save() {

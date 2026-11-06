@@ -10,7 +10,9 @@
     "dev": "electron . --hot-reload",
     "build:win": "electron-builder --win",
     "build:mac": "electron-builder --mac",
-    "build:linux": "electron-builder --linux"
+    "build:linux": "electron-builder --linux",
+    "test": "node --test \"test/*.test.js\"",
+    "mcp": "node mcp/server.js"
   },
   "devDependencies": {
     "electron": "^35.0.0",
@@ -24,17 +26,30 @@
       "styles.css",
       "app.js",
       "src/**/*",
+      "shared/**/*",
       "electron/**/*"
     ],
     "extraResources": [
       {
         "from": "python/dist",
         "to": "python",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
-    "win": { "target": "nsis" },
-    "mac": { "target": "dmg" },
-    "linux": { "target": "AppImage" }
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg"
+    },
+    "linux": {
+      "target": "AppImage"
+    }
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   }
 }

@@ -141,4 +141,6 @@ function showRuntimeBadge() {
 bindEvents();
 showRuntimeBadge();
 render();
+// 앱을 켜기만 해도 MCP 서버가 읽을 워크스페이스 사본이 생기도록 한 번 저장합니다.
+persist();
 void syncSelectedProjectOnStartup();

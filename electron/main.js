@@ -6,6 +6,8 @@ const { spawn, execFile } = require('child_process');
 const { noteRelativePath, resolveNotePath } = require('./note-paths');
 const noteStore = require('./note-store');
 const noteWatch = require('./note-watch');
+const workspaceStore = require('./workspace-store');
+const todoFolder = require('../shared/todo-folder');
 
 // Python은 나중에 python/dist 아래에 PyInstaller 결과물을 넣어 연결합니다.
 const PYTHON_BINARY = process.platform === 'win32' ? 'todo-bridge.exe' : 'todo-bridge';
@@ -208,67 +210,16 @@ ipcMain.handle('git:file-meta', async (_event, { folderPath, fileName } = {}) =>
   return { ok: true, lastModified: latestDate, latestCommit, lineCommits };
 });
 
-ipcMain.handle('workspace:read-markdown-folder', async (_event, folderPath) => {
-  if (!folderPath) return { ok: false, error: 'TODO 폴더가 지정되지 않았습니다.' };
-  try {
-    const mainFileName = '00-project-main.md';
-    const mainFilePath = path.join(folderPath, mainFileName);
-    try { await fs.access(mainFilePath); } catch {
-      await fs.writeFile(mainFilePath, '# 프로젝트 메인 TODO\n\n## 목표\n\n프로젝트의 전체 목표와 방향을 작성하세요.\n\n## 핵심 TODO\n\n- [ ] 프로젝트 목표 정리\n- [ ] 다음 개발 단계 결정\n\n## 메모\n\n', 'utf8');
-    }
-    const entries = await fs.readdir(folderPath, { withFileTypes: true });
-    const files = [];
-    for (const entry of entries.filter(item => item.isFile() && item.name.toLowerCase().endsWith('.md'))) {
-      const filePath = path.join(folderPath, entry.name);
-      const content = await fs.readFile(filePath, 'utf8');
-      const stat = await fs.stat(filePath);
-      const isMain = entry.name.toLowerCase() === mainFileName;
-      // 일반 문서나 README는 제외하되, 프로젝트 메인 TODO는 설명만 있어도 항상 표시합니다.
-      if (!isMain && !/^\s*[-*+]\s+\[[ xX>]\]\s+.+$/m.test(content)) continue;
-      files.push({ name: entry.name.replace(/\.md$/i, ''), fileName: entry.name, isMain, content, modifiedAt: stat.mtime.toISOString() });
-    }
-    files.sort((a, b) => Number(b.isMain) - Number(a.isMain) || a.name.localeCompare(b.name));
-    return { ok: true, files };
-  } catch (error) {
-    return { ok: false, error: describeFsError(error, { folderPath, action: 'read' }) };
-  }
-});
+ipcMain.handle('workspace:read-markdown-folder', async (_event, folderPath) => todoFolder.readTodoFolder(folderPath));
 
-// Node의 원시 오류(ENOENT 등) 대신 무엇을 해야 하는지 알 수 있는 메시지를 돌려줍니다.
-function describeFsError(error, { folderPath = '', fileName = '', action = 'write' } = {}) {
-  const where = folderPath ? ` (${folderPath})` : '';
-  if (error?.code === 'ENOENT') {
-    if (action === 'delete') return `파일을 찾을 수 없습니다: ${fileName}`;
-    return `TODO 폴더를 찾을 수 없습니다${where}. 폴더가 옮겨졌거나 이름이 바뀌었는지 확인한 뒤 프로젝트 설정에서 TODO 경로를 다시 지정해주세요.`;
-  }
-  if (error?.code === 'ENOTDIR') return `TODO 경로가 폴더가 아닙니다${where}. 프로젝트 설정에서 TODO 경로를 다시 지정해주세요.`;
-  if (error?.code === 'EEXIST') return `같은 이름의 파일이 이미 있습니다: ${fileName}`;
-  if (error?.code === 'EACCES' || error?.code === 'EPERM') return `파일에 접근할 권한이 없습니다: ${fileName || folderPath}`;
-  if (error?.code === 'EBUSY') return `다른 프로그램이 파일을 사용 중입니다: ${fileName || folderPath}`;
-  return error?.message || '알 수 없는 오류가 발생했습니다.';
-}
+// 렌더러의 워크스페이스를 디스크에 미러링합니다. MCP 서버가 프로젝트 경로를 알기 위한 사본입니다.
+ipcMain.handle('workspace:save-state', async (_event, serialized) => workspaceStore.saveWorkspace(serialized));
 
-function safeMarkdownPath(folderPath, fileName) {
-  const root = path.resolve(folderPath);
-  const target = path.resolve(root, fileName);
-  if (path.dirname(target) !== root || !target.toLowerCase().endsWith('.md')) throw new Error('허용되지 않은 Markdown 파일 경로입니다.');
-  return target;
-}
+ipcMain.handle('workspace:write-markdown', async (_event, payload = {}) => todoFolder.writeMarkdownFile(payload));
 
-ipcMain.handle('workspace:write-markdown', async (_event, { folderPath, fileName, content }) => {
-  try { await fs.writeFile(safeMarkdownPath(folderPath, fileName), content, 'utf8'); return { ok: true }; }
-  catch (error) { return { ok: false, error: describeFsError(error, { folderPath, fileName, action: 'write' }) }; }
-});
+ipcMain.handle('workspace:create-markdown', async (_event, payload = {}) => todoFolder.createMarkdownFile(payload));
 
-ipcMain.handle('workspace:create-markdown', async (_event, { folderPath, fileName, content = '' }) => {
-  try { await fs.writeFile(safeMarkdownPath(folderPath, fileName), content, { encoding: 'utf8', flag: 'wx' }); return { ok: true }; }
-  catch (error) { return { ok: false, error: describeFsError(error, { folderPath, fileName, action: 'create' }) }; }
-});
-
-ipcMain.handle('workspace:delete-markdown', async (_event, { folderPath, fileName }) => {
-  try { await fs.unlink(safeMarkdownPath(folderPath, fileName)); return { ok: true }; }
-  catch (error) { return { ok: false, error: describeFsError(error, { folderPath, fileName, action: 'delete' }) }; }
-});
+ipcMain.handle('workspace:delete-markdown', async (_event, payload = {}) => todoFolder.deleteMarkdownFile(payload));
 
 // --- Obsidian 메모 ---
 // Vault는 평범한 마크다운 폴더라서 TODO 폴더와 같은 방식으로 읽고 씁니다.
