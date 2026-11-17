@@ -8,6 +8,23 @@ const noteStore = require('./note-store');
 const noteWatch = require('./note-watch');
 const workspaceStore = require('./workspace-store');
 const todoFolder = require('../shared/todo-folder');
+const autoLaunch = require('./auto-launch');
+const updater = require('./updater');
+
+// 시작 프로그램과 바로가기로 동시에 켜져도 창이 하나만 뜨도록 단일 인스턴스로 실행합니다.
+// 두 번째 실행은 기존 창을 앞으로 가져오고 종료합니다.
+const hasInstanceLock = app.requestSingleInstanceLock();
+if (!hasInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) return createWindow();
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
+}
 
 // Python은 나중에 python/dist 아래에 PyInstaller 결과물을 넣어 연결합니다.
 const PYTHON_BINARY = process.platform === 'win32' ? 'todo-bridge.exe' : 'todo-bridge';
@@ -70,8 +87,25 @@ function createWindow() {
   });
 
   win.loadFile(path.join(__dirname, '..', 'index.html'));
-  win.once('ready-to-show', () => win.show());
+  // 부팅하면서 켜졌을 때는 작업 표시줄에 최소화해 두고 포커스를 뺏지 않습니다.
+  const launchedAtLogin = autoLaunch.isLaunchedAtLogin(app);
+  win.once('ready-to-show', () => {
+    if (launchedAtLogin) win.minimize();
+    else win.show();
+  });
+  return win;
 }
+
+function broadcast(channel, payload) {
+  BrowserWindow.getAllWindows().forEach((window) => {
+    if (!window.isDestroyed()) window.webContents.send(channel, payload);
+  });
+}
+
+ipcMain.handle('app:get-auto-launch', () => autoLaunch.getAutoLaunch(app));
+ipcMain.handle('app:set-auto-launch', (_event, enabled) => autoLaunch.setAutoLaunch(app, enabled));
+ipcMain.handle('updater:get-status', () => updater.getUpdateState());
+ipcMain.handle('updater:check', () => updater.checkForUpdates());
 
 function pythonPath() {
   return path.join(process.resourcesPath, 'python', PYTHON_BINARY);
@@ -261,8 +295,11 @@ ipcMain.handle('notes:open-obsidian', async (_event, { vaultPath, relativePath }
 });
 
 app.whenReady().then(() => {
+  if (!hasInstanceLock) return;
   createWindow();
   startHotReload();
+  autoLaunch.initAutoLaunch(app).catch((error) => console.warn(`[auto-launch] ${error.message}`));
+  updater.initUpdater({ app, dialog, getWindow: () => BrowserWindow.getAllWindows()[0], broadcast });
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

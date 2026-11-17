@@ -138,8 +138,55 @@ function showRuntimeBadge() {
   });
 }
 
+// --- 데스크톱 설정: 시작 시 실행, 업데이트 ---
+function updateStatusText(status = {}) {
+  if (!status.supported) return '설치본에서만 사용 가능';
+  switch (status.status) {
+    case 'checking': return '업데이트 확인 중…';
+    case 'latest': return '최신 버전입니다';
+    case 'downloading': return `v${status.version} 받는 중 ${status.progress ?? 0}%`;
+    case 'ready': return `v${status.version} 설치 대기 · 클릭해 재시작`;
+    case 'error': return '업데이트 확인 실패';
+    default: return '';
+  }
+}
+
+function initDesktopSettings() {
+  const api = window.electronAPI;
+  if (!api?.getAutoLaunch) return;
+  document.querySelector('#desktop-settings').hidden = false;
+
+  const checkbox = document.querySelector('#auto-launch');
+  const statusEl = document.querySelector('#update-status');
+  const showStatus = (status) => {
+    statusEl.textContent = updateStatusText(status);
+    statusEl.title = status?.error ?? '';
+  };
+
+  api.getAutoLaunch().then((result) => {
+    checkbox.checked = Boolean(result.enabled);
+    checkbox.disabled = !result.supported;
+    checkbox.parentElement.title = result.supported ? '' : '설치된 앱에서만 설정할 수 있습니다.';
+  });
+  checkbox.onchange = async () => {
+    const result = await api.setAutoLaunch(checkbox.checked);
+    checkbox.checked = Boolean(result.enabled);
+    toast(result.ok ? (result.enabled ? '컴퓨터를 켤 때 VibeTodo가 실행됩니다.' : '시작 시 실행을 껐습니다.') : result.error);
+  };
+
+  api.getUpdateStatus().then(showStatus);
+  api.onUpdateStatus((status) => showStatus({ ...status, supported: true }));
+  document.querySelector('#check-update').onclick = async () => {
+    const result = await api.checkForUpdates();
+    showStatus(result);
+    if (!result.ok) toast(result.error);
+    else if (result.status === 'latest') toast('최신 버전을 사용 중입니다.');
+  };
+}
+
 bindEvents();
 showRuntimeBadge();
+initDesktopSettings();
 render();
 // 앱을 켜기만 해도 MCP 서버가 읽을 워크스페이스 사본이 생기도록 한 번 저장합니다.
 persist();

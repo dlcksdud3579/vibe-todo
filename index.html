@@ -22,6 +22,11 @@
           <button id="obsidian-settings" class="text-button">◇ Obsidian 연동</button>
           <button id="export-data" class="text-button">↗ 백업 내보내기</button>
           <label class="text-button import-label">↙ 백업 가져오기<input id="import-data" type="file" accept="application/json" /></label>
+          <div id="desktop-settings" class="desktop-settings" hidden>
+            <label class="text-button toggle-label"><input id="auto-launch" type="checkbox" /> 컴퓨터 시작 시 실행</label>
+            <button id="check-update" class="text-button">↻ 업데이트 확인</button>
+            <span id="update-status" class="update-status"></span>
+          </div>
         </div>
       </aside>
 
