@@ -54,6 +54,12 @@ claude mcp add vibetodo -- node D:/project/vibe_todo/mcp/server.js
 | `delete_todo` | TODO 줄 삭제 |
 | `list_notes` | Obsidian Vault의 프로젝트 메모 목록 |
 | `read_note` / `write_note` | 메모 읽기·쓰기 |
+| `git_activity` | 기간별 Git 커밋(프로젝트별)·요약·기한이 걸친 TODO 일정. 앱의 "주간 Git 활동 확인"과 같은 기준 |
+
+`git_activity` 는 `project` 를 생략하면 모든 프로젝트를 봅니다. 기본값은 현재 보고 기간(목요일 마감 7일),
+내 커밋만(저장소 `user.email` 기준), 병합 커밋 제외입니다. `period` 프리셋(`period-0`~`period-2`, `last-7`,
+`last-30`, `this-month`, `last-month`) 또는 `start`/`end` 로 기간을 정합니다. 앱 대시보드에만 있는 일정은
+앱 밖에서 읽을 수 없어 TODO 파일의 기한(due)만 일정으로 싣습니다.
 
 `project` 를 생략하면 앱에서 마지막으로 선택했던 프로젝트를 씁니다.
 

@@ -5,6 +5,8 @@ const markdown = require('../src/markdown');
 const workspaceStore = require('../electron/workspace-store');
 const notePaths = require('../electron/note-paths');
 const noteStore = require('../electron/note-store');
+const gitActivity = require('../shared/git-activity');
+const reportPeriodLib = require('../src/report-period');
 
 // Markdown 체크박스는 세 가지 표식만 표현할 수 있습니다.
 // 앱 화면의 'doing'(진행 중)은 파일에 남지 않고 다시 읽으면 'todo'가 되므로 받지 않습니다.
@@ -385,6 +387,117 @@ async function writeNote({
   return { ok: true, relativePath: target, modifiedAt: result.modifiedAt };
 }
 
+// --- 기간별 Git 활동 ---
+
+const PERIOD_PRESETS = reportPeriodLib.REPORT_PRESETS.filter(([key]) => key !== 'custom').map(([key]) => key);
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+// 프리셋 또는 start/end로 조회 기간을 정합니다. start/end를 주면 프리셋보다 우선합니다.
+function resolvePeriod({ period, start, end, now = new Date() }) {
+  if (start || end) {
+    if (!DATE_ONLY.test(String(start || '')) || !DATE_ONLY.test(String(end || ''))) {
+      fail('start와 end는 함께, YYYY-MM-DD 형식으로 주어야 합니다.');
+    }
+    if (start > end) fail('start가 end보다 늦습니다.');
+    return { key: 'custom', label: '직접 지정', start, end };
+  }
+  const key = period || 'period-0';
+  if (!PERIOD_PRESETS.includes(key)) fail('period는 ' + PERIOD_PRESETS.join(', ') + ' 중 하나여야 합니다.');
+  const range = reportPeriodLib.presetPeriod(key, now);
+  const label = reportPeriodLib.REPORT_PRESETS.find(([presetKey]) => presetKey === key)[1];
+  return { key, label, start: range.start, end: range.end };
+}
+
+// 기한(due)이 기간 안에 드는 TODO를 모읍니다. 앱 보고 화면의 'TODO 일정'과 같은 기준입니다.
+// 앱 대시보드에만 있는 일정(localStorage)은 앱 밖에서 읽을 수 없어 포함하지 않습니다.
+async function periodSchedule(project, range) {
+  if (!project.folderPath) return [];
+  const result = await todoFolder.readTodoFolder(project.folderPath);
+  if (!result.ok) return [];
+  const rows = [];
+  result.files.forEach((file) => {
+    markdown.parseMarkdown(file.content).forEach((todo) => {
+      const date = String(todo.due || '').slice(0, 10);
+      if (!date || date < range.start || date > range.end) return;
+      rows.push(Object.assign({ project: project.name, date }, serializeTodo(file, todo)));
+    });
+  });
+  return rows;
+}
+
+async function gitActivityReport({
+  project: projectKey,
+  period,
+  start,
+  end,
+  onlyMine = true,
+  noMerges = true,
+  includeFiles = false,
+  includeSchedule = true,
+  now
+} = {}) {
+  const range = resolvePeriod({ period, start, end, now });
+  const workspace = await loadWorkspace();
+  // 앱의 주간 Git 활동 화면처럼 기본은 모든 프로젝트를 봅니다.
+  const targets = projectKey ? [findProject(workspace, projectKey)] : workspace.projects || [];
+  if (!targets.length) fail('등록된 프로젝트가 없습니다. VibeTodo 앱에서 프로젝트를 먼저 추가해주세요.');
+
+  const rows = await Promise.all(
+    targets.map(async (p) => {
+      const schedule = includeSchedule ? await periodSchedule(p, range) : [];
+      if (!p.projectPath) return { project: p, skipped: true, schedule };
+      const result = await gitActivity.readGitPeriodLog({ folderPath: p.projectPath, since: range.start, until: range.end, onlyMine, noMerges });
+      return { project: p, result, schedule };
+    })
+  );
+
+  const projects = rows.filter((row) => !row.skipped).map(({ project: p, result }) => {
+    if (!result.ok) return { project: p.name, projectPath: p.projectPath, ok: false, error: result.error, commitCount: 0, commits: [] };
+    return {
+      project: p.name,
+      projectPath: p.projectPath,
+      ok: true,
+      // 저장소에 user.email이 없으면 내 커밋만 골라낼 수 없어 전체 커밋이 들어 있습니다.
+      authorFilter: result.authorFilter,
+      allAuthors: result.authorFilterRequested && !result.authorFilter,
+      commitCount: result.commits.length,
+      commits: result.commits.map((commit) => {
+        const item = { hash: commit.hash, date: commit.date, message: commit.message, type: reportPeriodLib.commitType(commit.message) };
+        if (includeFiles) item.files = commit.files;
+        return item;
+      })
+    };
+  });
+
+  const withCommits = projects.filter((p) => p.commitCount);
+  const typeCounts = {};
+  const days = new Set();
+  withCommits.forEach((p) => p.commits.forEach((commit) => {
+    typeCounts[commit.type] = (typeCounts[commit.type] || 0) + 1;
+    days.add(commit.date);
+  }));
+
+  const schedule = rows
+    .flatMap((row) => row.schedule)
+    .sort((a, b) => a.date.localeCompare(b.date) || String(a.due).localeCompare(String(b.due)));
+
+  return {
+    period: range,
+    filters: { onlyMine, noMerges },
+    summary: {
+      totalCommits: withCommits.reduce((sum, p) => sum + p.commitCount, 0),
+      projectCount: withCommits.length,
+      activeDays: days.size,
+      typeCounts
+    },
+    projects,
+    skippedProjects: rows.filter((row) => row.skipped).map((row) => row.project.name),
+    schedule: includeSchedule
+      ? { total: schedule.length, done: schedule.filter((row) => row.status === 'done').length, items: schedule }
+      : undefined
+  };
+}
+
 module.exports = {
   ServiceError,
   WRITABLE_STATUSES,
@@ -399,5 +512,7 @@ module.exports = {
   deleteTodo,
   listNotes,
   readNote,
-  writeNote
+  writeNote,
+  resolvePeriod,
+  gitActivityReport
 };

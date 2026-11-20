@@ -8,6 +8,7 @@ const noteStore = require('./note-store');
 const noteWatch = require('./note-watch');
 const workspaceStore = require('./workspace-store');
 const todoFolder = require('../shared/todo-folder');
+const gitActivity = require('../shared/git-activity');
 const autoLaunch = require('./auto-launch');
 const updater = require('./updater');
 
@@ -175,24 +176,8 @@ ipcMain.handle('workspace:open-vscode', async (_event, folderPath) => {
   }
 });
 
-ipcMain.handle('git:period-log', async (_event, { folderPath, since, until, onlyMine = false, noMerges = false } = {}) => {
-  if (!folderPath || !since || !until) return { ok: false, error: 'Git 조회 조건이 부족합니다.' };
-  // onlyMine이면 저장소에 설정된 내 계정(user.email)의 커밋만 조회합니다.
-  // 이메일이 설정되어 있지 않으면 필터 없이 전체를 보여주고 authorFilter로 알립니다.
-  const authorFilter = onlyMine ? await new Promise(resolve => execFile('git', ['-C', folderPath, 'config', 'user.email'], { windowsHide: true }, (error, stdout) => resolve(error ? '' : stdout.trim()))) : '';
-  const authorArgs = authorFilter ? [`--author=${authorFilter}`] : [];
-  // 병합 커밋은 작업 내용이 아니라 통합 기록이므로 필요 시 제외합니다.
-  const mergeArgs = noMerges ? ['--no-merges'] : [];
-  return new Promise((resolve) => {
-    execFile('git', ['-C', folderPath, 'log', `--since=${since} 00:00`, `--until=${until} 23:59`, ...authorArgs, ...mergeArgs, '--date=short', '--pretty=format:%h%x09%ad%x09%s', '--name-only'], { windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error) return resolve({ ok: false, error: stderr.trim() || 'Git 저장소가 아니거나 Git 로그를 읽을 수 없습니다.' });
-      const lines = stdout.split(/\r?\n/), commits = [], files = new Set();
-      let current = null;
-      lines.forEach(line => { if (!line.trim()) return; if (/^\S+\t\d{4}-\d{2}-\d{2}\t/.test(line)) { const [hash, date, ...message] = line.split('\t'); current = { hash, date, message: message.join('\t'), files: [] }; commits.push(current); } else if (current) { current.files.push(line.trim()); files.add(line.trim()); } });
-      resolve({ ok: true, commits, files: [...files], authorFilter, authorFilterRequested: Boolean(onlyMine) });
-    });
-  });
-});
+// 조회 로직은 MCP 서버와 함께 쓰는 shared/git-activity.js에 있습니다.
+ipcMain.handle('git:period-log', async (_event, payload = {}) => gitActivity.readGitPeriodLog(payload));
 
 ipcMain.handle('git:is-repo', async (_event, folderPath) => {
   if (!folderPath) return { ok: false, connected: false, error: '폴더가 연결되지 않았습니다.' };

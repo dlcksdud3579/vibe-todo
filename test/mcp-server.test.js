@@ -107,6 +107,7 @@ test('tools/list가 도구 목록을 돌려준다', async () => {
   assert.ok(names.includes('list_projects'), names.join(', '));
   assert.ok(names.includes('add_todo'));
   assert.ok(names.includes('set_todo_status'));
+  assert.ok(names.includes('git_activity'));
   response.result.tools.forEach((tool) => {
     assert.strictEqual(tool.inputSchema.type, 'object', tool.name + '에 입력 스키마가 있어야 합니다.');
     assert.ok(tool.description, tool.name + '에 설명이 있어야 합니다.');
@@ -125,6 +126,19 @@ test('tools/call로 TODO를 읽고 추가한다', async () => {
 
   const content = await fs.readFile(path.join(todoDir, '00-project-main.md'), 'utf8');
   assert.ok(content.includes('- [ ] [high] MCP로 추가'), content);
+});
+
+test('git_activity를 MCP로 호출한다', async () => {
+  const response = await client.send('tools/call', { name: 'git_activity', arguments: { start: '2026-11-13', end: '2026-11-19' } });
+  assert.notStrictEqual(response.result.isError, true, response.result.content[0].text);
+  const report = toolPayload(response);
+  assert.strictEqual(report.period.start, '2026-11-13');
+  // 임시 폴더는 Git 저장소가 아니므로 조회 실패가 프로젝트별로 담겨 온다.
+  assert.strictEqual(report.projects[0].ok, false);
+  assert.strictEqual(report.summary.totalCommits, 0);
+
+  const bad = await client.send('tools/call', { name: 'git_activity', arguments: { period: 'nope' } });
+  assert.strictEqual(bad.result.isError, true);
 });
 
 test('잘못된 인자는 isError와 함께 한국어 메시지로 돌아온다', async () => {

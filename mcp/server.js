@@ -152,6 +152,30 @@ const TOOLS = [
       required: ['content']
     },
     handler: (args) => service.writeNote(args)
+  },
+  {
+    name: 'git_activity',
+    description:
+      '앱의 "주간 Git 활동 확인"과 같은 기준으로 기간별 Git 커밋을 프로젝트별로 모아 돌려줍니다. 기본은 모든 프로젝트, 현재 보고 기간(직전 금요일~목요일), 내 커밋만, 병합 제외입니다. 기간 안에 기한이 있는 TODO 일정도 함께 줍니다. 주간 보고 작성에 씁니다.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: '프로젝트 이름 또는 id. 생략하면 모든 프로젝트를 봅니다.' },
+        period: {
+          type: 'string',
+          enum: ['period-0', 'period-1', 'period-2', 'last-7', 'last-30', 'this-month', 'last-month'],
+          description: '기간 프리셋. period-0 현재 보고 기간, period-1 직전 보고 기간, period-2 2주 전 보고 기간(보고 기간은 목요일 마감 7일). 기본값 period-0.'
+        },
+        start: { type: 'string', description: '직접 지정 시작일(YYYY-MM-DD). end와 함께 주면 period보다 우선합니다.' },
+        end: { type: 'string', description: '직접 지정 종료일(YYYY-MM-DD, 포함).' },
+        onlyMine: { type: 'boolean', description: '저장소 user.email 기준 내 커밋만. 기본값 true.' },
+        noMerges: { type: 'boolean', description: '병합 커밋 제외. 기본값 true.' },
+        includeFiles: { type: 'boolean', description: '커밋별 변경 파일 목록 포함. 기본값 false.' },
+        includeSchedule: { type: 'boolean', description: '기간 안에 기한(due)이 있는 TODO 일정 포함. 기본값 true.' }
+      }
+    },
+    handler: ({ project, period, start, end, onlyMine, noMerges, includeFiles, includeSchedule }) =>
+      service.gitActivityReport({ project, period, start, end, onlyMine, noMerges, includeFiles, includeSchedule })
   }
 ];
 
