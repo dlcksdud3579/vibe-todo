@@ -17,6 +17,7 @@
         <div class="sidebar-label">WORKSPACE</div>
         <button id="dashboard-nav" class="dashboard-nav active">▦ 오늘 대시보드</button>
         <nav id="project-nav" class="project-nav"></nav>
+        <button id="toggle-closed-projects" class="closed-projects-toggle" hidden></button>
         <button id="new-project" class="add-project"><span>＋</span> 새 프로젝트</button>
         <div class="sidebar-footer">
           <button id="obsidian-settings" class="text-button">◇ Obsidian 연동</button>
@@ -45,6 +46,7 @@
               <p id="project-path" class="project-path"></p>
               <p id="todo-path" class="todo-path"></p>
               <span id="project-git-status" class="git-project-status unknown">● Git 연결 확인 중</span>
+              <span id="project-closed-badge" class="closed-badge" hidden>종료된 프로젝트</span>
             </div>
             <div class="hero-actions"><button id="open-vscode" class="primary-button">VS Code에서 열기</button><button id="edit-project" class="secondary-button">프로젝트 편집</button></div>
           </section>

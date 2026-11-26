@@ -188,6 +188,7 @@ async function listProjects() {
       description: p.description || '',
       projectPath: p.projectPath || '',
       todoFolder: p.folderPath || '',
+      closed: Boolean(p.closed),
       fileCount: (p.files || []).length
     }))
   };

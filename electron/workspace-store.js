@@ -22,6 +22,7 @@ function slimWorkspace(data) {
       color: p.color || '',
       projectPath: p.projectPath || '',
       folderPath: p.folderPath || '',
+      closed: Boolean(p.closed),
       notes: Array.isArray(p.notes) ? p.notes : [],
       files: (p.files || []).map((file) => {
         const slim = {};

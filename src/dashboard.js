@@ -16,7 +16,7 @@ function mainTodoRows() {
 
 // 메인 TODO 파일을 가진 프로젝트만 추립니다. (일정을 넣을 수 있는 프로젝트)
 function projectsWithMainTodo() {
-  return data.projects.filter((p) => mainFile(p));
+  return data.projects.filter((p) => !p.closed && mainFile(p));
 }
 
 // 대시보드 항목이 가리키는 메인 TODO를 찾습니다. 원본이 사라졌으면 null입니다.
@@ -179,7 +179,9 @@ function renderWeekBoard() {
 function renderDashboardMainTodos() {
   const today = todayKey();
   const rows = mainTodoRows()
-    .filter(({ todo }) => {
+    .filter(({ project: p, todo }) => {
+      // 종료된 프로젝트의 메인 TODO는 대시보드에서 숨깁니다.
+      if (p.closed) return false;
       // 보류 항목은 대시보드에서 숨깁니다.
       if (todo.status === 'hold') return false;
       if (todo.status !== 'done') return true;

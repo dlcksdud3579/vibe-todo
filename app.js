@@ -101,6 +101,11 @@ function bindEvents() {
 
   // 프로젝트
   document.querySelector('#new-project').onclick = newProject;
+  document.querySelector('#toggle-closed-projects').onclick = () => {
+    data.showClosedProjects = !data.showClosedProjects;
+    save();
+    render();
+  };
   document.querySelector('#edit-project').onclick = openProjectModal;
   document.querySelector('#open-vscode').onclick = openProjectInVSCode;
   document.querySelector('#add-note').onclick = openNoteModal;

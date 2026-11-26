@@ -29,6 +29,7 @@ function renderProject() {
   const gitStatus = document.querySelector('#project-git-status');
   gitStatus.textContent = `● ${p.projectPath ? gitStatusLabel(p) : '프로젝트 경로 미연결'}`;
   gitStatus.className = `git-project-status ${p.gitStatus || 'unknown'}`;
+  document.querySelector('#project-closed-badge').hidden = !p.closed;
 
   document.querySelector('#open-vscode').disabled = !p.projectPath;
 
@@ -43,16 +44,34 @@ function renderProject() {
   renderNotes(p);
 }
 
+// 사이드바에 보일 프로젝트입니다. 종료된 프로젝트는 숨기되,
+// "종료된 프로젝트 보기"를 켰거나 지금 열어 둔 프로젝트면 그대로 보여줍니다.
+function navProjects() {
+  return data.projects.filter(
+    (p) => !p.closed || data.showClosedProjects || (viewMode === 'project' && p.id === data.selectedProjectId)
+  );
+}
+
 function renderNav() {
-  document.querySelector('#project-nav').innerHTML = data.projects
+  const visible = navProjects();
+  document.querySelector('#project-nav').innerHTML = visible
     .map((p) => {
       const active = viewMode === 'project' && p.id === data.selectedProjectId;
       const remaining = allTodos(p).filter((t) => t.status !== 'done').length;
-      return `<button class="project-item ${active ? 'active' : ''}" data-project="${p.id}"><i class="project-dot" style="background:${p.color || 'var(--accent-2)'}"></i><span class="project-name">${escapeHtml(p.name)}</span><span class="git-badge ${p.gitStatus || 'unknown'}">${gitStatusLabel(p)}</span><span class="project-count">${remaining}</span></button>`;
+      const badge = p.closed
+        ? '<span class="closed-badge">종료</span>'
+        : `<span class="git-badge ${p.gitStatus || 'unknown'}">${gitStatusLabel(p)}</span>`;
+      return `<button class="project-item ${active ? 'active' : ''} ${p.closed ? 'closed' : ''}" data-project="${p.id}"><i class="project-dot" style="background:${p.color || 'var(--accent-2)'}"></i><span class="project-name">${escapeHtml(p.name)}</span>${badge}<span class="project-count">${remaining}</span></button>`;
     })
     .join('');
 
-  data.projects.forEach((p) => checkGitStatus(p));
+  const closedCount = data.projects.filter((p) => p.closed).length;
+  const toggle = document.querySelector('#toggle-closed-projects');
+  toggle.hidden = closedCount === 0;
+  toggle.textContent = `${data.showClosedProjects ? '종료된 프로젝트 숨기기' : '종료된 프로젝트 보기'} (${closedCount})`;
+
+  // 종료된 프로젝트는 Git 상태를 자동으로 조회하지 않습니다. (열면 그때 조회합니다)
+  visible.filter((p) => !p.closed).forEach((p) => checkGitStatus(p));
 
   document.querySelectorAll('[data-project]').forEach((b) => {
     b.onclick = async () => {
@@ -210,7 +229,7 @@ function openProjectModal() {
   const p = project();
   modal(
     '프로젝트 편집',
-    `<div class="form-field"><label>프로젝트 이름</label><input id="m-name" value="${escapeHtml(p.name)}" autofocus /></div><div class="form-field"><label>설명</label><textarea id="m-description">${escapeHtml(p.description || '')}</textarea></div>${pathField('project', '프로젝트 경로', p.projectPath, '예: D:\\project\\my-app')}${pathField('todo', 'TODO 경로', p.folderPath, '예: D:\\project\\my-app\\todo')}`,
+    `<div class="form-field"><label>프로젝트 이름</label><input id="m-name" value="${escapeHtml(p.name)}" autofocus /></div><div class="form-field"><label>설명</label><textarea id="m-description">${escapeHtml(p.description || '')}</textarea></div>${pathField('project', '프로젝트 경로', p.projectPath, '예: D:\\project\\my-app')}${pathField('todo', 'TODO 경로', p.folderPath, '예: D:\\project\\my-app\\todo')}<label class="toggle-field"><input id="m-closed" type="checkbox" ${p.closed ? 'checked' : ''} /><span>종료된 프로젝트<small>사이드바와 대시보드에서 숨깁니다.</small></span></label>`,
     async () => {
       const name = document.querySelector('#m-name').value.trim();
       if (!name) return toast('프로젝트 이름을 입력해주세요.');
@@ -227,6 +246,9 @@ function openProjectModal() {
       p.description = document.querySelector('#m-description').value.trim();
       p.projectPath = projectValidation.path;
       p.folderPath = todoValidation.path;
+      const closed = document.querySelector('#m-closed').checked;
+      if (closed !== Boolean(p.closed)) p.closedAt = closed ? new Date().toISOString() : null;
+      p.closed = closed;
       p.gitStatus = null;
       p.gitStatusCheckedPath = null;
       if (todoPathChanged) p.folderLoaded = false;
