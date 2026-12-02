@@ -111,14 +111,139 @@ async function syncSelectedProjectOnStartup() {
   }
 }
 
+const GIT_REPOS_NOT_FOUND = '프로젝트 경로와 하위 폴더에서 Git 저장소를 찾지 못했습니다.';
+const GIT_REPOS_ALL_EXCLUDED = '하위 저장소가 모두 제외되어 있습니다. 프로젝트 편집에서 포함할 저장소를 선택해주세요.';
+
+// 프로젝트 경로가 여러 저장소를 담은 상위 폴더인지(하위 저장소 캐시가 있는지) 봅니다.
+function isMultiRepo(p) {
+  return Array.isArray(p?.gitRepos) && p.gitRepos.length > 0;
+}
+
+function isGitRepoExcluded(p, repo) {
+  return (p?.gitRepoExcludes || []).includes(repo.relPath);
+}
+
+// 제외하지 않은(포함된) 하위 저장소입니다.
+function includedGitRepos(p) {
+  return (p?.gitRepos || []).filter((repo) => !isGitRepoExcluded(p, repo));
+}
+
+// 같은 git-common-dir(같은 저장소의 worktree)끼리 묶습니다. 대표 이름·원격은 worktree가 아닌 본 저장소를 따릅니다.
+function groupGitRepos(repos) {
+  const groups = [];
+  const byKey = new Map();
+  repos.forEach((repo) => {
+    const key = repo.commonDir || repo.relPath;
+    let group = byKey.get(key);
+    if (!group) {
+      group = { commonDir: key, name: '', remote: '', repos: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.repos.push(repo);
+  });
+  groups.forEach((group) => {
+    // 본 저장소를 worktree보다 앞에 둡니다. (sort는 안정 정렬이라 나머지 순서는 유지)
+    group.repos.sort((a, b) => Number(Boolean(a.isWorktree)) - Number(Boolean(b.isWorktree)));
+    const main = group.repos.find((repo) => !repo.isWorktree) || group.repos[0];
+    group.name = main.name || main.relPath;
+    group.remote = main.remote || group.repos.find((repo) => repo.remote)?.remote || '';
+  });
+  return groups;
+}
+
 function gitStatusLabel(p) {
-  if (p.gitStatus === 'connected') return 'Git 연결됨';
+  if (p.gitStatus === 'connected') return isMultiRepo(p) ? `Git 연결됨 · ${includedGitRepos(p).length}` : 'Git 연결됨';
   if (p.gitStatus === 'disconnected') return 'Git 미연결';
   return '확인 중';
 }
 
+// 탐색 결과에서 캐시에 남길 필드만 고릅니다.
+function pickRepoInfo(repo) {
+  return {
+    relPath: repo.relPath,
+    name: repo.name,
+    path: repo.path,
+    commonDir: repo.commonDir,
+    branch: repo.branch,
+    remote: repo.remote || '',
+    isWorktree: Boolean(repo.isWorktree)
+  };
+}
+
+function clearGitReposCache(p) {
+  p.gitRepos = [];
+  p.gitReposScannedAt = null;
+  p.gitReposScannedPath = null;
+  p.gitReposTruncated = false;
+}
+
+// 작업을 최대 limit개씩 동시에 돌립니다.
+async function runWithLimit(items, limit, worker) {
+  const workerCount = Math.min(limit, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async (_, workerIndex) => {
+      for (let index = workerIndex; index < items.length; index += workerCount) await worker(items[index]);
+    })
+  );
+}
+
+// 프로젝트 경로가 저장소가 아닐 때 하위 저장소를 찾아 상태를 조회합니다.
+// 탐색은 경로가 바뀌었거나 force일 때만 하고, 아니면 마지막 탐색 결과를 재사용합니다.
+// 제외한 저장소는 git status를 돌리지 않습니다(외부 클론 등 큰 저장소 비용 절약, 다시 포함하면 저장 시 강제 조회).
+// 조회 중 경로가 바뀌면 false를 돌려줘 호출자가 결과를 버리게 합니다.
+async function checkSubRepos(p, checkedPath, force) {
+  let repos;
+  let truncated = Boolean(p.gitReposTruncated);
+  if (force || p.gitReposScannedPath !== checkedPath || !isMultiRepo(p)) {
+    const scan = await window.electronAPI.discoverGitRepos(checkedPath);
+    if (p.projectPath !== checkedPath) return false;
+    if (!scan?.ok || scan.single || !scan.repos?.length) {
+      clearGitReposCache(p);
+      p.gitStatus = 'disconnected';
+      p.gitStatusError = scan?.ok === false && scan.error ? scan.error : GIT_REPOS_NOT_FOUND;
+      p.gitStatusDetails = null;
+      return true;
+    }
+    repos = scan.repos.map(pickRepoInfo);
+    truncated = Boolean(scan.truncated);
+    p.gitReposScannedAt = new Date().toISOString();
+    p.gitReposScannedPath = checkedPath;
+  } else {
+    repos = p.gitRepos.map(pickRepoInfo);
+  }
+
+  const targets = repos.filter((repo) => !isGitRepoExcluded(p, repo));
+  await runWithLimit(targets, 3, async (repo) => {
+    try {
+      const status = await window.electronAPI.getGitStatus(repo.path);
+      repo.connected = Boolean(status?.connected);
+      repo.error = repo.connected ? '' : status?.error || 'Git 상태를 확인할 수 없습니다.';
+      if (repo.connected) {
+        repo.branch = status.branch || repo.branch;
+        repo.remote = status.remote || repo.remote;
+      }
+      repo.files = repo.connected ? status.files || [] : [];
+      repo.changedCount = repo.connected ? status.changedCount || 0 : 0;
+      repo.stagedCount = repo.connected ? status.stagedCount || 0 : 0;
+    } catch (error) {
+      Object.assign(repo, { connected: false, error: error?.message || 'Git 상태를 확인할 수 없습니다.', files: [], changedCount: 0, stagedCount: 0 });
+    }
+  });
+  if (p.projectPath !== checkedPath) return false;
+
+  p.gitRepos = repos;
+  p.gitReposTruncated = truncated;
+  const connectedCount = targets.filter((repo) => repo.connected).length;
+  p.gitStatus = connectedCount ? 'connected' : 'disconnected';
+  p.gitStatusError = connectedCount ? '' : targets.length ? GIT_REPOS_NOT_FOUND : GIT_REPOS_ALL_EXCLUDED;
+  p.gitStatusDetails = null;
+  return true;
+}
+
 // 프로젝트 경로의 Git 상태를 조회합니다.
 // 같은 경로를 이미 확인했으면 force가 아닌 이상 다시 조회하지 않습니다.
+// 프로젝트 경로가 저장소면 단일 저장소로, 아니면 하위 폴더(깊이 1)의 저장소를 묶어 조회합니다.
 async function checkGitStatus(p, force = false) {
   if (!p?.projectPath || !window.electronAPI?.getGitStatus) return;
   const alreadyChecked = p.gitStatusCheckedPath === p.projectPath && Object.prototype.hasOwnProperty.call(p, 'gitStatusDetails');
@@ -132,9 +257,14 @@ async function checkGitStatus(p, force = false) {
   try {
     const result = await window.electronAPI.getGitStatus(checkedPath);
     if (p.projectPath !== checkedPath) return;
-    p.gitStatus = result.connected ? 'connected' : 'disconnected';
-    p.gitStatusError = result.error || '';
-    p.gitStatusDetails = result.connected ? result : null;
+    if (result.connected || !window.electronAPI.discoverGitRepos) {
+      p.gitStatus = result.connected ? 'connected' : 'disconnected';
+      p.gitStatusError = result.error || '';
+      p.gitStatusDetails = result.connected ? result : null;
+      clearGitReposCache(p);
+    } else {
+      await checkSubRepos(p, checkedPath, force);
+    }
   } catch (error) {
     if (p.projectPath !== checkedPath) return;
     p.gitStatus = 'disconnected';

@@ -174,9 +174,18 @@ function renderGitStatus(p) {
     return;
   }
 
+  if (isMultiRepo(p)) {
+    renderMultiGitStatus(p, target);
+    return;
+  }
+
   const meta = p.gitStatusDetails || {};
-  const files = meta.files || [];
-  const fileList = files.length
+  target.innerHTML = `<div class="git-summary"><div><span>브랜치</span><b>${escapeHtml(meta.branch || '확인 안 됨')}</b></div><div><span>원격</span><b title="${escapeHtml(meta.remote || '원격 없음')}">${escapeHtml(meta.remote || '원격 없음')}</b></div><div><span>변경 파일</span><b>${meta.changedCount || 0}개</b></div><div><span>Staged</span><b>${meta.stagedCount || 0}개</b></div></div>${gitFileListHtml(meta.files || [])}`;
+}
+
+// 변경 파일 목록(최대 6개 + "외 n개")입니다. 단일·다중 저장소 패널이 같이 씁니다.
+function gitFileListHtml(files) {
+  return files.length
     ? `<div class="git-file-list">${files
         .slice(0, 6)
         .map((file) => {
@@ -186,8 +195,70 @@ function renderGitStatus(p) {
         })
         .join('')}${files.length > 6 ? `<div class="git-more">외 ${files.length - 6}개 파일</div>` : ''}</div>`
     : '<div class="git-clean">변경 사항 없음</div>';
+}
 
-  target.innerHTML = `<div class="git-summary"><div><span>브랜치</span><b>${escapeHtml(meta.branch || '확인 안 됨')}</b></div><div><span>원격</span><b title="${escapeHtml(meta.remote || '원격 없음')}">${escapeHtml(meta.remote || '원격 없음')}</b></div><div><span>변경 파일</span><b>${meta.changedCount || 0}개</b></div><div><span>Staged</span><b>${meta.stagedCount || 0}개</b></div></div>${fileList}`;
+// 접은 저장소 묶음(commonDir)을 다시 그려도 유지하기 위한 실행 중 상태입니다.
+const collapsedGitGroups = new Set();
+
+// 다중 저장소 패널: 저장소 묶음(worktree는 commonDir로 묶음)별 접이식 블록입니다.
+function renderMultiGitStatus(p, target) {
+  const groups = groupGitRepos(includedGitRepos(p));
+  const blocks = groups
+    .map((group) => {
+      const changed = group.repos.reduce((sum, repo) => sum + (repo.changedCount || 0), 0);
+      const rows = group.repos
+        .map((repo) => {
+          const state = repo.connected
+            ? `변경 ${repo.changedCount || 0}`
+            : `<span class="git-repo-error" title="${escapeHtml(repo.error || '')}">확인 실패</span>`;
+          const files = repo.connected ? gitFileListHtml(repo.files || []) : '';
+          return `<div class="git-repo-row"><div class="git-repo-line"><span class="git-repo-name" title="${escapeHtml(repo.path || repo.relPath)}">${escapeHtml(repo.relPath)}</span><span class="git-repo-branch">${escapeHtml(repo.branch || '확인 안 됨')}</span><span class="git-repo-count">${state}</span></div>${files}</div>`;
+        })
+        .join('');
+      const open = collapsedGitGroups.has(group.commonDir) ? '' : 'open';
+      return `<details class="git-repo-group" data-git-group="${escapeHtml(group.commonDir)}" ${open}><summary><span class="git-group-name">${escapeHtml(group.name)}</span><span class="git-group-remote" title="${escapeHtml(group.remote || '원격 없음')}">${escapeHtml(group.remote || '원격 없음')}</span><span class="git-group-count">변경 ${changed}</span></summary>${rows}</details>`;
+    })
+    .join('');
+  const excludedCount = p.gitRepos.length - includedGitRepos(p).length;
+  const notes = [
+    p.gitReposTruncated ? '저장소가 많아 일부 저장소만 표시합니다.' : '',
+    excludedCount ? `제외한 저장소 ${excludedCount}개는 표시하지 않습니다.` : ''
+  ]
+    .filter(Boolean)
+    .map((text) => `<div class="git-multi-note">${text}</div>`)
+    .join('');
+  target.innerHTML = `${notes}<div class="git-repo-groups">${blocks}</div>`;
+
+  target.querySelectorAll('[data-git-group]').forEach((el) => {
+    el.addEventListener('toggle', () => {
+      if (el.open) collapsedGitGroups.delete(el.dataset.gitGroup);
+      else collapsedGitGroups.add(el.dataset.gitGroup);
+    });
+  });
+}
+
+// 프로젝트 편집 모달의 "하위 저장소" 체크박스 목록입니다. (체크 = 포함)
+function gitRepoChecklistHtml(repos, excludes) {
+  if (!repos.length) return '<div class="git-multi-note">하위 폴더에서 Git 저장소를 찾지 못했습니다.</div>';
+  return groupGitRepos(repos)
+    .map(
+      (group) =>
+        `<div class="git-exclude-group"><div class="git-exclude-group-name">${escapeHtml(group.name)}<small>${escapeHtml(group.remote || '원격 없음')}</small></div>${group.repos
+          .map(
+            (repo) =>
+              `<label class="git-exclude-item"><input type="checkbox" data-repo-rel="${escapeHtml(repo.relPath)}" ${excludes.includes(repo.relPath) ? '' : 'checked'} /><span>${escapeHtml(repo.relPath)}</span><small>${escapeHtml(repo.branch || '')}</small></label>`
+          )
+          .join('')}</div>`
+    )
+    .join('');
+}
+
+// 모달의 체크 상태를 현재 제외 목록에 반영합니다. 목록에 없는 기존 제외 항목은 그대로 둡니다.
+function readGitRepoExcludes(previous) {
+  const boxes = [...document.querySelectorAll('[data-repo-rel]')];
+  const listed = new Set(boxes.map((box) => box.dataset.repoRel));
+  const kept = (previous || []).filter((relPath) => !listed.has(relPath));
+  return [...kept, ...boxes.filter((box) => !box.checked).map((box) => box.dataset.repoRel)];
 }
 
 function renderNotes(p) {
@@ -227,9 +298,12 @@ function openFileModal() {
 
 function openProjectModal() {
   const p = project();
+  const repoSection = isMultiRepo(p)
+    ? `<div class="form-field git-exclude-field"><label>하위 저장소<small>체크한 저장소만 Git 상태와 활동에 포함합니다.</small></label><div id="m-git-repos" class="git-exclude-list">${gitRepoChecklistHtml(p.gitRepos, p.gitRepoExcludes || [])}</div><button id="m-git-rescan" type="button" class="git-rescan">다시 찾기</button></div>`
+    : '';
   modal(
     '프로젝트 편집',
-    `<div class="form-field"><label>프로젝트 이름</label><input id="m-name" value="${escapeHtml(p.name)}" autofocus /></div><div class="form-field"><label>설명</label><textarea id="m-description">${escapeHtml(p.description || '')}</textarea></div>${pathField('project', '프로젝트 경로', p.projectPath, '예: D:\\project\\my-app')}${pathField('todo', 'TODO 경로', p.folderPath, '예: D:\\project\\my-app\\todo')}<label class="toggle-field"><input id="m-closed" type="checkbox" ${p.closed ? 'checked' : ''} /><span>종료된 프로젝트<small>사이드바와 대시보드에서 숨깁니다.</small></span></label>`,
+    `<div class="form-field"><label>프로젝트 이름</label><input id="m-name" value="${escapeHtml(p.name)}" autofocus /></div><div class="form-field"><label>설명</label><textarea id="m-description">${escapeHtml(p.description || '')}</textarea></div>${pathField('project', '프로젝트 경로', p.projectPath, '예: D:\\project\\my-app')}${pathField('todo', 'TODO 경로', p.folderPath, '예: D:\\project\\my-app\\todo')}${repoSection}<label class="toggle-field"><input id="m-closed" type="checkbox" ${p.closed ? 'checked' : ''} /><span>종료된 프로젝트<small>사이드바와 대시보드에서 숨깁니다.</small></span></label>`,
     async () => {
       const name = document.querySelector('#m-name').value.trim();
       if (!name) return toast('프로젝트 이름을 입력해주세요.');
@@ -249,10 +323,13 @@ function openProjectModal() {
       const closed = document.querySelector('#m-closed').checked;
       if (closed !== Boolean(p.closed)) p.closedAt = closed ? new Date().toISOString() : null;
       p.closed = closed;
+      if (document.querySelector('#m-git-repos')) p.gitRepoExcludes = readGitRepoExcludes(p.gitRepoExcludes);
       p.gitStatus = null;
       p.gitStatusCheckedPath = null;
       if (todoPathChanged) p.folderLoaded = false;
       closeModal();
+      // 경로·제외 목록이 바뀌었을 수 있으므로 하위 저장소 탐색까지 강제로 다시 합니다.
+      void checkGitStatus(p, true);
 
       if (todoPathChanged && p.folderPath) {
         await refreshFolder(p);
@@ -269,6 +346,41 @@ function openProjectModal() {
     }
   );
   bindPathPickers();
+  bindGitRepoRescan(p);
+}
+
+// "다시 찾기": 모달에 입력된 프로젝트 경로로 하위 저장소를 다시 찾아 목록을 갱신합니다.
+// 이미 바꾼 체크 상태는 유지하고, 새로 찾은 저장소는 기존 제외 목록에 없으면 포함으로 둡니다.
+function bindGitRepoRescan(p) {
+  const button = document.querySelector('#m-git-rescan');
+  if (!button) return;
+  button.onclick = async () => {
+    if (!window.electronAPI?.discoverGitRepos) return toast('하위 저장소 찾기는 Electron 앱에서 사용할 수 있습니다.');
+    const projectPath = document.querySelector('#m-project-path').value.trim();
+    if (!projectPath) return toast('먼저 프로젝트 경로를 입력해주세요.');
+    const excludes = readGitRepoExcludes(p.gitRepoExcludes);
+    button.disabled = true;
+    button.textContent = '찾는 중…';
+    try {
+      const scan = await window.electronAPI.discoverGitRepos(projectPath);
+      const list = document.querySelector('#m-git-repos');
+      if (!list) return;
+      if (!scan?.ok) return toast(scan?.error || '하위 저장소를 찾을 수 없습니다.');
+      if (scan.single) {
+        list.innerHTML = '<div class="git-multi-note">프로젝트 경로 자체가 Git 저장소입니다. 하위 저장소 설정 없이 단일 저장소로 표시합니다.</div>';
+        return;
+      }
+      list.innerHTML = gitRepoChecklistHtml(scan.repos || [], excludes);
+      toast(`하위 저장소 ${scan.repos?.length || 0}개를 찾았습니다.${scan.truncated ? ' (일부만 표시)' : ''}`);
+    } catch (error) {
+      toast(`하위 저장소를 찾을 수 없습니다: ${error.message}`);
+    } finally {
+      if (button.isConnected) {
+        button.disabled = false;
+        button.textContent = '다시 찾기';
+      }
+    }
+  };
 }
 
 function newProject() {

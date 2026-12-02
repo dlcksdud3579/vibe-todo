@@ -48,6 +48,12 @@ function separateProjectPaths(result) {
     delete p.fileTabsHidden;
     // 예전 버전이 저장해 둔 조회 중 플래그를 걷어냅니다.
     delete p.gitStatusChecking;
+    // 하위 저장소 제외 목록(사용자 설정, 저장·백업 대상)과 마지막 탐색 결과 캐시입니다.
+    // 백업 가져오기도 이 함수를 거치므로 여기서 기본값을 채웁니다.
+    p.gitRepoExcludes = Array.isArray(p.gitRepoExcludes)
+      ? [...new Set(p.gitRepoExcludes.filter((item) => typeof item === 'string' && item).map((item) => item.replace(/\\/g, '/').replace(/\/+$/, '')))]
+      : [];
+    if (!Array.isArray(p.gitRepos)) p.gitRepos = [];
   });
   result.pathModelVersion = 2;
   return result;
