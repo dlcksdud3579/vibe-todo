@@ -83,3 +83,5 @@ button, input, textarea, select { font:inherit; } button { cursor:pointer; }
 .closed-badge { padding:2px 6px; border:1px solid var(--line); border-radius:10px; color:var(--muted); font:9px 'DM Mono'; white-space:nowrap; }
 #project-closed-badge { display:inline-block; margin-left:8px; }#project-closed-badge[hidden] { display:none; }
 .toggle-field { display:flex; gap:9px; align-items:flex-start; margin:4px 0 14px; font-size:12px; color:var(--text); cursor:pointer; }.toggle-field input { margin-top:2px; }.toggle-field small { display:block; margin-top:3px; color:var(--muted); font-size:10px; }
+/* 하위 저장소 합산 보고: 커밋 행의 저장소·브랜치 라벨 */
+.report-commit-repo { display:inline-block; margin-right:6px; padding:0 5px; border-radius:4px; background:rgba(127,127,127,.12); color:var(--muted); font:normal 9px 'DM Mono'; vertical-align:1px; }

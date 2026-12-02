@@ -5,11 +5,48 @@ const assert = require('node:assert');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs/promises');
+const { execFileSync } = require('node:child_process');
 
 let root;
 let todoDir;
 let vaultDir;
 let service;
+let gitRoot;
+
+function git(cwd, args, env = {}) {
+  return execFileSync('git', ['-C', cwd, ...args], { env: Object.assign({}, process.env, env), windowsHide: true }).toString();
+}
+
+async function initRepo(dir) {
+  await fs.mkdir(dir, { recursive: true });
+  git(dir, ['init', '-q', '-b', 'main']);
+  git(dir, ['config', 'user.email', 'me@example.com']);
+  git(dir, ['config', 'user.name', '나']);
+  git(dir, ['config', 'commit.gpgsign', 'false']);
+}
+
+async function commitAt(dir, fileName, message, date, author) {
+  await fs.writeFile(path.join(dir, fileName), message + '\n', 'utf8');
+  git(dir, ['add', fileName]);
+  const env = { GIT_AUTHOR_DATE: date + 'T10:00:00', GIT_COMMITTER_DATE: date + 'T10:00:00' };
+  if (author) Object.assign(env, { GIT_AUTHOR_NAME: author, GIT_AUTHOR_EMAIL: author + '@example.com' });
+  git(dir, ['commit', '-q', '-m', message], env);
+}
+
+// 상위 폴더 아래 저장소 2개(app과 그 worktree app-wt, 공통 커밋 포함)와 제외할 저장소 1개를 만듭니다.
+async function buildMultiRepo(dir) {
+  const app = path.join(dir, 'app');
+  await initRepo(app);
+  await commitAt(app, 'a.txt', 'feat: 공통 커밋', '2026-11-16');
+  await commitAt(app, 'o.txt', 'feat: 남의 커밋', '2026-11-16', 'other');
+  git(app, ['worktree', 'add', '-q', '-b', 'feature', path.join(dir, 'app-wt')]);
+  await commitAt(path.join(dir, 'app-wt'), 'w.txt', 'fix: worktree 커밋', '2026-11-18');
+  await commitAt(app, 'm.txt', 'docs: 메인 커밋', '2026-11-17');
+
+  const skipped = path.join(dir, 'skipme');
+  await initRepo(skipped);
+  await commitAt(skipped, 's.txt', 'feat: 제외될 커밋', '2026-11-17');
+}
 
 test.before(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'vibetodo-test-'));
@@ -24,6 +61,9 @@ test.before(async () => {
     'utf8'
   );
 
+  gitRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'vibetodo-multi-'));
+  await buildMultiRepo(gitRoot);
+
   process.env.VIBETODO_WORKSPACE_FILE = path.join(root, 'workspace.json');
   await fs.writeFile(
     process.env.VIBETODO_WORKSPACE_FILE,
@@ -31,7 +71,11 @@ test.before(async () => {
       savedAt: new Date().toISOString(),
       selectedProjectId: 'p1',
       vaultPath: vaultDir,
-      projects: [{ id: 'p1', name: '테스트프로젝트', description: '설명', projectPath: root, folderPath: todoDir, notes: [], files: [] }]
+      projects: [
+        { id: 'p1', name: '테스트프로젝트', description: '설명', projectPath: root, folderPath: todoDir, notes: [], files: [] },
+        { id: 'p2', name: '다중저장소', projectPath: gitRoot, folderPath: '', gitRepoExcludes: ['skipme'], notes: [], files: [] },
+        { id: 'p3', name: '단일저장소', projectPath: path.join(gitRoot, 'app'), folderPath: '', notes: [], files: [] }
+      ]
     }),
     'utf8'
   );
@@ -43,13 +87,16 @@ test.before(async () => {
 test.after(async () => {
   delete process.env.VIBETODO_WORKSPACE_FILE;
   await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(gitRoot, { recursive: true, force: true });
 });
 
 test('list_projects가 TODO 폴더 경로를 돌려준다', async () => {
   const result = await service.listProjects();
-  assert.strictEqual(result.projects.length, 1);
+  assert.strictEqual(result.projects.length, 3);
   assert.strictEqual(result.projects[0].name, '테스트프로젝트');
   assert.strictEqual(result.projects[0].todoFolder, todoDir);
+  assert.deepStrictEqual(result.projects[0].gitRepoExcludes, []);
+  assert.deepStrictEqual(result.projects[1].gitRepoExcludes, ['skipme']);
 });
 
 test('list_todos가 디스크에서 TODO를 읽고 ref를 붙인다', async () => {
@@ -152,4 +199,42 @@ test('아직 없는 메모는 빈 내용으로 돌려준다', async () => {
 
 test('Vault 밖을 가리키는 경로는 막는다', async () => {
   await assert.rejects(() => service.readNote({ relativePath: '../밖으로.md' }), /허용되지 않은 메모 경로/);
+});
+
+test('git_activity가 하위 저장소를 중복 없이 합치고 제외 목록을 지킨다', async () => {
+  const report = await service.gitActivityReport({ project: '다중저장소', start: '2026-11-13', end: '2026-11-19', includeSchedule: false });
+  const [p] = report.projects;
+  assert.strictEqual(p.ok, true, p.error);
+  assert.strictEqual(p.single, false);
+  assert.strictEqual(p.allAuthors, false);
+  assert.deepStrictEqual(p.authorFiltersMissing, []);
+  // skipme는 gitRepoExcludes로 빠지고, app·app-wt만 남는다.
+  assert.deepStrictEqual(p.repos.map((repo) => repo.relPath), ['app', 'app-wt']);
+  assert.ok(p.repos.every((repo) => repo.ok));
+
+  const messages = p.commits.map((commit) => commit.message).sort();
+  // 공통 커밋은 두 저장소에 다 보이지만 한 번만, 남의 커밋과 제외 저장소 커밋은 없다.
+  assert.deepStrictEqual(messages, ['docs: 메인 커밋', 'feat: 공통 커밋', 'fix: worktree 커밋']);
+  assert.strictEqual(p.commitCount, 3);
+  assert.strictEqual(report.summary.totalCommits, 3);
+
+  const byMessage = Object.fromEntries(p.commits.map((commit) => [commit.message, commit]));
+  assert.strictEqual(byMessage['feat: 공통 커밋'].repo, 'app');
+  assert.strictEqual(byMessage['feat: 공통 커밋'].branch, 'main');
+  assert.strictEqual(byMessage['fix: worktree 커밋'].repo, 'app-wt');
+  assert.strictEqual(byMessage['fix: worktree 커밋'].branch, 'feature');
+  assert.strictEqual(p.repos.find((repo) => repo.relPath === 'app').commitCount, 2);
+  assert.strictEqual(p.repos.find((repo) => repo.relPath === 'app-wt').commitCount, 1);
+});
+
+test('git_activity가 단일 저장소는 기존처럼 한 저장소로 돌려준다', async () => {
+  const report = await service.gitActivityReport({ project: '단일저장소', start: '2026-11-13', end: '2026-11-19', includeSchedule: false });
+  const [p] = report.projects;
+  assert.strictEqual(p.ok, true, p.error);
+  assert.strictEqual(p.single, true);
+  assert.deepStrictEqual(p.repos.map((repo) => repo.relPath), ['.']);
+  assert.deepStrictEqual(p.commits.map((commit) => commit.message).sort(), ['docs: 메인 커밋', 'feat: 공통 커밋']);
+
+  const all = await service.gitActivityReport({ project: '단일저장소', start: '2026-11-13', end: '2026-11-19', onlyMine: false, includeSchedule: false });
+  assert.strictEqual(all.projects[0].commitCount, 3, '내 커밋만 끄면 남의 커밋도 들어온다');
 });
