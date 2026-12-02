@@ -23,6 +23,7 @@ function slimWorkspace(data) {
       projectPath: p.projectPath || '',
       folderPath: p.folderPath || '',
       closed: Boolean(p.closed),
+      gitRepoExcludes: Array.isArray(p.gitRepoExcludes) ? p.gitRepoExcludes : [],
       notes: Array.isArray(p.notes) ? p.notes : [],
       files: (p.files || []).map((file) => {
         const slim = {};

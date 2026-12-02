@@ -38,6 +38,7 @@ test.before(async () => {
   repo = path.join(root, 'repo');
   todoDir = path.join(repo, 'todo');
   await fs.mkdir(todoDir, { recursive: true });
+  await fs.mkdir(path.join(root, 'empty'), { recursive: true });
   git(['init', '-q', '-b', 'main']);
   git(['config', 'user.email', 'me@example.com']);
   git(['config', 'user.name', '나']);
@@ -63,7 +64,7 @@ test.before(async () => {
       projects: [
         { id: 'p1', name: '깃프로젝트', projectPath: repo, folderPath: todoDir, files: [] },
         { id: 'p2', name: '경로없음', projectPath: '', folderPath: '', files: [] },
-        { id: 'p3', name: '깃아님', projectPath: root, folderPath: '', files: [] }
+        { id: 'p3', name: '깃아님', projectPath: path.join(root, 'empty'), folderPath: '', files: [] }
       ]
     }),
     'utf8'

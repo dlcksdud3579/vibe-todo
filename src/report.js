@@ -1,22 +1,53 @@
 // 보고 기간(목요일 마감)별 Git 활동 조회입니다.
 // 기간 계산과 커밋 유형 분류는 MCP 서버와 함께 쓰는 src/report-period.js에 있습니다.
 
+// relPath('.' 또는 'sub/dir')에서 화면에 보일 저장소 폴더명을 꺼냅니다.
+function repoLabel(relPath) {
+  const text = String(relPath || '');
+  if (!text || text === '.') return '';
+  const parts = text.split('/').filter(Boolean);
+  return parts[parts.length - 1] || text;
+}
+
+// 하위 저장소를 합산한 결과인지. 단일 저장소면 기존 화면을 그대로 씁니다.
+function isMultiRepo(result) {
+  return Boolean(result) && !result.single;
+}
+
 function projectActivityMarkup(p, result) {
+  const repos = result.repos || [];
   if (!result.ok) {
     return `<section class="report-project-activity"><h3>${escapeHtml(p.name)} <small>Git 미연결</small></h3><div class="activity-muted">${escapeHtml(result.error)}</div></section>`;
   }
+  const multi = isMultiRepo(result);
+  const notices = [];
   // 저장소에 user.email이 없으면 내 계정만 골라낼 수 없으므로 전체 커밋임을 알립니다.
-  const notice = result.authorFilterRequested && !result.authorFilter
-    ? '<div class="activity-muted">이 저장소에 Git user.email이 설정되어 있지 않아 전체 커밋을 표시합니다.</div>'
-    : '';
-  if (!result.commits.length) {
-    return `<section class="report-project-activity"><h3>${escapeHtml(p.name)} <small>변경 없음</small></h3>${notice}<div class="activity-muted">해당 기간 내 계정 커밋이 없습니다.</div></section>`;
+  const missing = result.authorFiltersMissing || [];
+  if (result.authorFilterRequested && missing.length) {
+    notices.push(multi
+      ? `<div class="activity-muted">Git user.email이 설정되어 있지 않은 저장소(${escapeHtml(missing.map(repoLabel).join(', '))})는 전체 커밋을 표시합니다.</div>`
+      : '<div class="activity-muted">이 저장소에 Git user.email이 설정되어 있지 않아 전체 커밋을 표시합니다.</div>');
   }
-  // 수정 파일 정보는 표시하지 않고 커밋 내용만 보여줍니다.
+  // 일부 저장소만 읽지 못한 경우 나머지 결과는 보여주고 실패한 저장소를 알립니다.
+  repos.filter((repo) => !repo.ok).forEach((repo) => {
+    notices.push(`<div class="activity-muted report-repo-error">${escapeHtml(repoLabel(repo.relPath) || repo.name || repo.relPath)} 저장소를 읽지 못했습니다: ${escapeHtml(repo.error || '알 수 없는 오류')}</div>`);
+  });
+  const notice = notices.join('');
+  const repoCount = repos.filter((repo) => repo.ok).length;
+  const repoSuffix = multi ? ` · 저장소 ${repoCount}개` : '';
+  if (!result.commits.length) {
+    return `<section class="report-project-activity"><h3>${escapeHtml(p.name)} <small>변경 없음${repoSuffix}</small></h3>${notice}<div class="activity-muted">해당 기간 내 계정 커밋이 없습니다.</div></section>`;
+  }
+  // 수정 파일 정보는 표시하지 않고 커밋 내용만 보여줍니다. 다중 저장소면 저장소·브랜치 라벨을 붙입니다.
   const commits = result.commits
-    .map((commit) => `<div class="report-commit"><span>${escapeHtml(commit.date)}</span><b>${escapeHtml(commit.message)}</b><small>${escapeHtml(commit.hash)}</small></div>`)
+    .map((commit) => {
+      const label = multi
+        ? `<em class="report-commit-repo">${escapeHtml(repoLabel(commit.repo))}${commit.branch ? ` · ${escapeHtml(commit.branch)}` : ''}</em>`
+        : '';
+      return `<div class="report-commit"><span>${escapeHtml(commit.date)}</span><b>${label}${escapeHtml(commit.message)}</b><small>${escapeHtml(commit.hash)}</small></div>`;
+    })
     .join('');
-  return `<section class="report-project-activity"><h3>${escapeHtml(p.name)} <small>${result.commits.length}개 커밋</small></h3>${notice}${commits}</section>`;
+  return `<section class="report-project-activity"><h3>${escapeHtml(p.name)} <small>${result.commits.length}개 커밋${repoSuffix}</small></h3>${notice}${commits}</section>`;
 }
 
 // 프로젝트별 조회 결과를 기간 전체 요약으로 압축합니다.
@@ -148,7 +179,11 @@ function activityPlainText(summary) {
   lines.push(`- 총 ${summary.total}개 커밋 · 프로젝트 ${summary.projectCount}개 · 작업일 ${summary.activeDays}일`);
   summary.projects.forEach(({ project, result }) => {
     lines.push('', `[${project.name}] ${result.commits.length}개 커밋`);
-    result.commits.forEach((commit) => lines.push(`- ${commit.date} ${commit.message}`));
+    const multi = isMultiRepo(result);
+    result.commits.forEach((commit) => {
+      const prefix = multi && repoLabel(commit.repo) ? `[${repoLabel(commit.repo)}] ` : '';
+      lines.push(`- ${commit.date} ${prefix}${commit.message}`);
+    });
   });
   return lines.join('\n');
 }
@@ -192,9 +227,21 @@ async function loadAllProjectActivity(period) {
 
   const rows = await Promise.all(
     data.projects.map(async (p) => {
-      if (!p.projectPath || !window.electronAPI?.getGitPeriodLog) return { project: p, skip: true };
-      const result = await window.electronAPI.getGitPeriodLog({ folderPath: p.projectPath, since: period.start, until: period.end, onlyMine: true, noMerges: true });
-      return { project: p, result };
+      if (!p.projectPath || !window.electronAPI?.getProjectGitPeriodLog) return { project: p, skip: true };
+      // 프로젝트 경로 아래 하위 저장소까지 합쳐 읽습니다. worktree 공통 커밋은 한 번만 셉니다.
+      try {
+        const result = await window.electronAPI.getProjectGitPeriodLog({
+          projectPath: p.projectPath,
+          excludes: Array.isArray(p.gitRepoExcludes) ? p.gitRepoExcludes : [],
+          since: period.start,
+          until: period.end,
+          onlyMine: true,
+          noMerges: true
+        });
+        return { project: p, result: result || { ok: false, error: 'Git 조회 결과가 없습니다.', commits: [], repos: [] } };
+      } catch (error) {
+        return { project: p, result: { ok: false, error: error?.message || 'Git 조회에 실패했습니다.', commits: [], repos: [] } };
+      }
     })
   );
   // 조회 중에 기간이 다시 바뀌었으면 이 결과는 버립니다.

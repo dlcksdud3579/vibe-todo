@@ -176,6 +176,11 @@ function validatePriority(priority) {
 
 // --- 도구 구현 ---
 
+// 사용자가 하위 저장소 합산에서 뺀 저장소(relPath) 목록입니다. 값이 없거나 형식이 다르면 빈 목록입니다.
+function repoExcludes(p) {
+  return Array.isArray(p?.gitRepoExcludes) ? p.gitRepoExcludes.filter((item) => typeof item === 'string') : [];
+}
+
 async function listProjects() {
   const workspace = await loadWorkspace();
   return {
@@ -189,6 +194,7 @@ async function listProjects() {
       projectPath: p.projectPath || '',
       todoFolder: p.folderPath || '',
       closed: Boolean(p.closed),
+      gitRepoExcludes: repoExcludes(p),
       fileCount: (p.files || []).length
     }))
   };
@@ -447,23 +453,51 @@ async function gitActivityReport({
     targets.map(async (p) => {
       const schedule = includeSchedule ? await periodSchedule(p, range) : [];
       if (!p.projectPath) return { project: p, skipped: true, schedule };
-      const result = await gitActivity.readGitPeriodLog({ folderPath: p.projectPath, since: range.start, until: range.end, onlyMine, noMerges });
+      // 프로젝트 경로가 하위 저장소를 담은 폴더면 저장소별 로그를 합칩니다(worktree 공통 커밋은 한 번만).
+      const result = await gitActivity.readProjectGitActivity({
+        projectPath: p.projectPath,
+        excludes: repoExcludes(p),
+        since: range.start,
+        until: range.end,
+        onlyMine,
+        noMerges
+      });
       return { project: p, result, schedule };
     })
   );
 
   const projects = rows.filter((row) => !row.skipped).map(({ project: p, result }) => {
-    if (!result.ok) return { project: p.name, projectPath: p.projectPath, ok: false, error: result.error, commitCount: 0, commits: [] };
+    const repos = (result.repos || []).map((repo) => ({
+      relPath: repo.relPath,
+      branch: repo.branch,
+      commitCount: repo.commitCount,
+      ok: repo.ok,
+      error: repo.error || ''
+    }));
+    if (!result.ok) {
+      return { project: p.name, projectPath: p.projectPath, ok: false, error: result.error, single: Boolean(result.single), repos, commitCount: 0, commits: [] };
+    }
+    const missing = result.authorFiltersMissing || [];
     return {
       project: p.name,
       projectPath: p.projectPath,
       ok: true,
-      // 저장소에 user.email이 없으면 내 커밋만 골라낼 수 없어 전체 커밋이 들어 있습니다.
-      authorFilter: result.authorFilter,
-      allAuthors: result.authorFilterRequested && !result.authorFilter,
+      single: Boolean(result.single),
+      truncated: Boolean(result.truncated),
+      repos,
+      // user.email이 없는 저장소는 내 커밋만 골라낼 수 없어 그 저장소의 전체 커밋이 들어 있습니다.
+      allAuthors: Boolean(result.authorFilterRequested) && missing.length > 0,
+      authorFiltersMissing: missing,
       commitCount: result.commits.length,
       commits: result.commits.map((commit) => {
-        const item = { hash: commit.hash, date: commit.date, message: commit.message, type: reportPeriodLib.commitType(commit.message) };
+        const item = {
+          hash: commit.hash,
+          date: commit.date,
+          message: commit.message,
+          type: reportPeriodLib.commitType(commit.message),
+          repo: commit.repo,
+          branch: commit.branch
+        };
         if (includeFiles) item.files = commit.files;
         return item;
       })

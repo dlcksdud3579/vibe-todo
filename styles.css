@@ -113,3 +113,5 @@ button, input, textarea, select { font:inherit; } button { cursor:pointer; }
 .git-exclude-field .git-exclude-item { display:flex; margin:0; color:var(--text); font:11px 'DM Mono'; }
 .git-exclude-field .git-exclude-item input { flex:0 0 auto; width:auto; margin:0; padding:0; accent-color:var(--accent); }
 .git-exclude-item span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* 하위 저장소 합산 보고: 커밋 행의 저장소·브랜치 라벨 */
+.report-commit-repo { display:inline-block; margin-right:6px; padding:0 5px; border-radius:4px; background:rgba(127,127,127,.12); color:var(--muted); font:normal 9px 'DM Mono'; vertical-align:1px; }
