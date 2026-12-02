@@ -9,6 +9,7 @@ const noteWatch = require('./note-watch');
 const workspaceStore = require('./workspace-store');
 const todoFolder = require('../shared/todo-folder');
 const gitActivity = require('../shared/git-activity');
+const gitRepos = require('../shared/git-repos');
 const autoLaunch = require('./auto-launch');
 const updater = require('./updater');
 
@@ -178,6 +179,10 @@ ipcMain.handle('workspace:open-vscode', async (_event, folderPath) => {
 
 // 조회 로직은 MCP 서버와 함께 쓰는 shared/git-activity.js에 있습니다.
 ipcMain.handle('git:period-log', async (_event, payload = {}) => gitActivity.readGitPeriodLog(payload));
+
+// 프로젝트 경로가 여러 저장소를 담은 상위 폴더일 때 하위 저장소(깊이 1)를 찾고, 기간 로그를 합칩니다.
+ipcMain.handle('git:discover-repos', async (_event, projectPath) => gitRepos.discoverGitRepos(projectPath));
+ipcMain.handle('git:project-period-log', async (_event, payload = {}) => gitActivity.readProjectGitActivity(payload || {}));
 
 ipcMain.handle('git:is-repo', async (_event, folderPath) => {
   if (!folderPath) return { ok: false, connected: false, error: '폴더가 연결되지 않았습니다.' };

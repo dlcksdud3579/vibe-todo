@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   validateFolder: (folderPath) => ipcRenderer.invoke('workspace:validate-folder', folderPath),
   openInVSCode: (folderPath) => ipcRenderer.invoke('workspace:open-vscode', folderPath),
   getGitPeriodLog: (payload) => ipcRenderer.invoke('git:period-log', payload),
+  getProjectGitPeriodLog: (payload) => ipcRenderer.invoke('git:project-period-log', payload),
+  discoverGitRepos: (projectPath) => ipcRenderer.invoke('git:discover-repos', projectPath),
   getGitStatus: (folderPath) => ipcRenderer.invoke('git:is-repo', folderPath),
   getGitFileMeta: (payload) => ipcRenderer.invoke('git:file-meta', payload),
   readMarkdownFolder: (folderPath) => ipcRenderer.invoke('workspace:read-markdown-folder', folderPath),
